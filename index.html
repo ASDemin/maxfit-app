@@ -212,7 +212,11 @@
   /* first-run и листы */
   #gate { position: fixed; inset: 0; z-index: 80; background: var(--bg);
     padding: calc(18px + env(safe-area-inset-top)) 24px 24px; overflow-y: auto; }
-  #gate .logo { text-align: center; font-size: 52px; margin: 10vh 0 8px; }
+  #gate .logo { text-align: center; font-size: 52px; margin: 4vh 0 8px; }
+  #gate img.max { width: min(52vw, 230px); height: auto; border-radius: 20px;
+    display: block; margin: 4vh auto 6px; }
+  #gate .hello { font-size: 15px; line-height: 22px; color: var(--text);
+    text-align: center; margin: 0 0 6px; }
   #gate h2 { text-align: center; font-size: 28px; line-height: 36px; }
   #gate .cap { text-align: center; margin: 4px 0 18px; }
   #gate input.pin { text-align: center; font-size: 24px; letter-spacing: 14px;
@@ -232,10 +236,12 @@
 
 <!-- ============ Первый запуск: код из Telegram → свой PIN ============ -->
 <div id="gate" class="hidden">
-  <div class="logo">🏋️</div>
+  <img class="max" src="max.jpg" alt="Макс — твой фитнес-тренер">
   <h2>MaxFit</h2>
-  <div class="cap">Первый вход</div>
-  <div id="gate_forms">
+  <div class="hello">Привет! Я Макс — твой персональный фитнес-тренер.<br>
+  Загружаю твой дневник…</div>
+  <div class="cap">Тренировка ждёт — как и я</div>
+  <div id="gate_forms" style="display:none">
     <label id="lbl0">Код из сообщения бота (4 цифры)</label>
     <input id="pin0" class="pin" type="password" inputmode="numeric" maxlength="4" placeholder="••••" autocomplete="off">
     <label id="lbl1" class="hidden">Придумай свой PIN (4 цифры)</label>
@@ -272,6 +278,9 @@
  * TelegramUI 2.1.13: тема читается из Telegram themeParams (не хардкод),
  * 8-сетка, тач ≥44px, табы внизу, Peak-End («Тренировка закрыта»),
  * empty-стейты с CTA, крупные числа — tabular-nums.
+ * v3.5: вход без PIN; экран загрузки с Максом; назначенные
+ * упражнения в раскрытом дне + комментарий и «отправить отчёт»;
+ * «Недельная приверженность» → «Архив» со всеми неделями.
  * v3.4: сетка календаря Пн..Вс; зелёный контур — норма еды, жёлтый —
  * лёгкий, красный — сильный перебор, СЕРЫЙ — активности не было;
  * в раскрытом дне — статусы упражнений и смена статуса (write в книгу).
@@ -331,9 +340,11 @@ function dm(d) { var p = String(d).split('-'); return p.length === 3 ? p[2] + '.
 function pct(x) { return Math.round(100 * (Number(x) || 0)) + '%'; }
 function haptic() { if (TG && TG.HapticFeedback) { try { TG.HapticFeedback.impactOccurred('light'); } catch (e) {} } }
 function todayISO() {
-  if (S.data && S.data.today) return S.data.today; // сервер = Europe/Moscow
-  var d = new Date();
-  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  // v3.5: только ЛОКАЛЬНАЯ дата устройства (UTC+3) — серверная d.today
+  // однажды съехала на завтра («пятница» в четверг) и утащила за собой
+  // все проверки «сегодня». Серверную дату используем лишь для данных.
+  var d = new Date(Date.now() + 3 * 3600 * 1000); // MSK
+  return d.getUTCFullYear() + '-' + String(d.getUTCMonth() + 1).padStart(2, '0') + '-' + String(d.getUTCDate()).padStart(2, '0');
 }
 
 /* ============ API мост ============ */
@@ -372,8 +383,21 @@ function api(fn, payload, cb, extra) {
     .then(function () { boot(); });
 })();
 function boot() {
-  if (S.pin) { authThenLoad(); return; }
-  openGate(0);
+  // v3.5: PIN-гейт снят — сразу грузим; гейт остался как экран загрузки
+  var g = document.getElementById('gate');
+  g.classList.remove('hidden');
+  api('read', null, function (r) {
+    if (r && r.ok) { loadDone(r); g.classList.add('hidden'); return; }
+    // старый сервер с PIN-гейтом: пробуем вход с сохранённым PIN
+    if (r && (r.reason === 'BAD_PIN' || r.reason === 'MUST_CHANGE_PIN' ||
+        r.reason === 'PIN_NOT_INSTALLED')) {
+      if (S.pin) { authThenLoad(); return; }
+      document.querySelector('.hello').textContent =
+        'Сервер ещё за старым кодом — обнови Apps Script (новая версия деплоя).';
+      return;
+    }
+    document.querySelector('.hello').textContent = (r && r.reason) || 'не загрузилось';
+  });
 }
 function openGate(step) {
   S.gateStep = step;
@@ -617,6 +641,24 @@ function dayDetailHtml(iso) {
   if (planRow) {
     h += '<div class="cap" style="margin:2px 0 4px">📋 План: ' + esc(planRow[3] || '') + ' · статус ' + esc(planRow[4] || 'план') + '</div>';
   }
+  // НАЗНАЧЕННЫЕ упражнения: текст тренировки из outbox-истории (workoutTexts)
+  var wtext = (d.workoutTexts || {})[iso];
+  if (wtext) {
+    var w = parseWorkout(wtext);
+    var factIdx = {};
+    ((d.history && d.history[iso]) || []).forEach(function (r) {
+      factIdx[r[2]] = factStatus(r[4]);
+    });
+    h += '<div class="cap" style="margin:8px 0 2px">📌 Назначено ' + w.ex.length + ' упр.:</div>';
+    h += '<div style="margin:0 0 4px">';
+    w.ex.forEach(function (e, i) {
+      var st = factIdx[e.name] === undefined ? '?' : factIdx[e.name];
+      h += '<div class="drow"><span class="dn">' + esc(e.name) +
+        (e.spec ? ' <span class="cap">' + esc(e.spec) + '</span>' : '') + '</span>' +
+        '<span class="dv">' + st + '</span></div>';
+    });
+    h += '</div>';
+  }
   // факт тренировки из workouts (история приходит с сервера)
   var fact = (d.history && d.history[iso]) || [];
   if (fact.length) {
@@ -639,13 +681,34 @@ function dayDetailHtml(iso) {
         '<span class="dv">' + (m[5] ? esc(m[5]) + ' ккал' : '—') + (m[7] ? ' · Б' + esc(m[7]) : '') + '</span></div>';
     });
   }
-  if (!fact.length && !meals.length) {
+  if (!fact.length && !meals.length && !wtext) {
     h += '<div class="cap" style="padding:4px 0">Фактов за день нет — только план: ' +
       esc((d.plan || []).filter(function (p) { return p[1] === iso; }).map(function (p) { return p[3]; }).join(', ') || '—') + '</div>';
   }
+  h += '<div style="padding:8px 0 6px">' +
+    '<textarea id="dayc' + iso + '" placeholder="Комментарий к тренировке дня: как прошёл, замены, самочувствие"></textarea>' +
+    '<button class="btn primary" style="margin-top:8px;width:100%" onclick="dayReport(\'' + iso + '\')">Отправить отчёт агенту за ' + dm(iso) + '</button>' +
+    '</div>';
   h += '</div>';
   return h;
 }
+window.dayReport = function (iso) {
+  var note = (document.getElementById('dayc' + iso) || {}).value || '';
+  if (!note.trim()) { say('Напиши комментарий — иначе отчёт пустой', 1); return; }
+  var d = S.data;
+  var planRow = (d.plan || []).filter(function (p) { return p[1] === iso; })[0];
+  var fact = (d.history && d.history[iso]) || [];
+  var doneN = fact.filter(function (r) { return factStatus(r[4]) === '✓'; }).length;
+  var text = 'Отчёт из Mini App за ' + iso + ' (' + wd(iso) + '):\n' +
+    'Тренировка: ' + (planRow ? (planRow[3] || '') : '—') + '\n' +
+    'Статус: ' + (planRow ? (planRow[4] || '—') : '—') +
+    (fact.length ? ' · выполнено ' + doneN + ' из ' + fact.length + ' упр.' : '') + '\n' +
+    'Комментарий: ' + note.trim();
+  api('write', { kind: 'feedback', text: text }, function (r) {
+    if (r && r.ok) { say('✅ Отчёт за ' + dm(iso) + ' отправлен — агент закоммитит вечером'); (document.getElementById('dayc' + iso) || {}).value = ''; }
+    else { say((r && r.reason) || 'не отправилось', 1); }
+  });
+};
 function factStatus(repsField) {
   var s = String(repsField || '').toLowerCase();
   if (/сделано|выполнено/.test(s)) return '✓';
@@ -671,7 +734,7 @@ window.toggleEx = function (iso, idx) {
 function vWeek() {
   var d = S.data;
   var rows = (d.plan || []).slice(-7).map(function (r) {
-    var isToday = r[1] === d.today;
+    var isToday = r[1] === d.today && r[1] === todayISO(); // страховка: старый сервер мог отдать завтрашний today
     var chip;
     var open = S.openDay === r[1];
     if (r[4] === 'done' || r[4] === 'partial') chip = '<span class="chip ok">сделано</span>';
@@ -827,7 +890,7 @@ function vProgress() {
   var last = w.length ? w[w.length - 1] : null;
   var first = w.length ? w[0] : null;
   var trend = (last && first) ? (Number(last[1]) - Number(first[1])).toFixed(1) : null;
-  var wk = (d.weekly || []).slice(-6).reverse().map(function (r) {
+  var arc = (d.weekly || []).slice().reverse().map(function (r) {
     return '<div class="cell"><span class="c-main">нед. с ' + dm(r[0]) + '</span>' +
       '<span class="c-val">' + esc(r[2]) + '/' + esc(r[1]) + ' · ' + pct(r[3]) + '</span></div>';
   }).join('');
@@ -841,9 +904,16 @@ function vProgress() {
     '<div class="card card-pad">' + cells +
     dot + '</div>' +
     (evening ? '<div class="card card-pad" style="border-color:rgba(255,204,0,.45)">' + evening + '</div>' : '') +
-    '<div class="section">Недельная приверженность</div>' +
-    '<div class="card">' + (wk || '<div class="empty"><div class="e-t">Сводок ещё нет</div></div>') + '</div>';
+    '<div class="section" onclick="toggleArchive()" style="cursor:pointer">📦 Архив ' +
+    (S.archive ? '· ▾' : '· ▸') + '</div>' +
+    (S.archive ? '<div class="card">' + (arc || '<div class="empty"><div class="e-t">Сводок ещё нет</div></div>') + '</div>' : '') +
+    '<div class="cap" style="padding:0 16px 10px;color:var(--hint);font-size:13px">Всё, что не видно на календаре 6 недель — истории недель и старые сводки</div>';
 }
+window.toggleArchive = function () {
+  haptic();
+  S.archive = !S.archive;
+  render();
+};
 function eveningNag(d) {
   // 22:30 MSK напоминание: нет фото еды за сегодня и не отмечено — попросить
   if (!d.today) return '';
@@ -932,7 +1002,7 @@ function vMore() {
     '<div class="card">' + (gym || '<div class="empty"><div class="e-t">Фото ещё не добавляли</div></div>') + '</div>' +
     '<div class="card card-pad"><button class="btn secondary" onclick="uiGymPhoto()">📷 Прикрепить фото тренажёра</button>' +
     '<div class="cap" style="margin-top:8px">Фото уходит агенту (status=new) — он внесёт в каталог до следующей тренировки.</div></div>' +
-    '<div class="card card-pad"><div class="cap">MaxFit Box v3.5 (miniapp v3.3) · данные — твоя Google-книга · ' +
+    '<div class="card card-pad"><div class="cap">MaxFit Box v3.5 (miniapp v3.4) · данные — твоя Google-книга · ' +
     'PIN хранится на устройстве · <a href="#" class="link" onclick="resetPin();return false">сменить PIN</a>' +
     '<br>Отчёты и правки подхватываются вечерним циклом агента (22:00 MSK).</div></div>';
 }
