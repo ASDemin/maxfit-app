@@ -163,6 +163,10 @@
   .cal .d.m { background: rgba(229,57,53,.14); color: var(--danger); }
   .cal .d.t { border-color: var(--link); color: var(--link); font-weight: 700; }
   .cal .d.f { background: none; border: 1px dashed var(--outline); color: var(--hint); opacity: .7; }
+  .day-detail { padding: 10px 16px 4px; border-top: 1px solid var(--outline); margin-top: 6px; }
+  .day-detail .drow { display: flex; gap: 8px; padding: 4px 0; font-size: 13px; align-items: baseline; }
+  .day-detail .drow .dn { flex: 1; color: var(--text); }
+  .day-detail .drow .dv { color: var(--hint); font-variant-numeric: tabular-nums; text-align: right; }
   .cal .d.g { background: var(--tertiary); color: var(--hint); } /* нет фото дня */
   .cal .d.y { background: rgba(255,204,0,.22); color: #b8860b; } /* лёгкий перебор */
   .cal .d.r { background: rgba(229,57,53,.18); color: var(--danger); } /* сильный перебор */
@@ -264,6 +268,9 @@
  * TelegramUI 2.1.13: тема читается из Telegram themeParams (не хардкод),
  * 8-сетка, тач ≥44px, табы внизу, Peak-End («Тренировка закрыта»),
  * empty-стейты с CTA, крупные числа — tabular-nums.
+ * v3.3: день недели — целочисленная формула (старая дробила остаток и
+ * съезжала на +1: «показывает пятницу»); сегодня/завтра строго по MSK;
+ * клик по дню в Календаре — история дня; напоминание — вечером.
  * v3.2: календарь дат по MSK (не по зоне WebView), таб «Календарь»,
  * раскраска дней по питанию (фото/норма/перебор), вечернее напоминание.
  * Экраны: Сегодня (тренировка из outbox, отметки, отчёт), Календарь,
@@ -293,7 +300,7 @@ function applyTheme() {
 applyTheme();
 if (TG && TG.onEvent) TG.onEvent('themeChanged', applyTheme);
 
-var S = { view: 'today', data: null, pin: localStorage.getItem('maxfit_pin') || '',
+var S = { view: 'today', data: null, pin: localStorage.getItem('maxfit_pin') || '', openDay: '',
   ex: {}, gateStep: 0, finale: localStorage.getItem('maxfit_finale_today') || '' };
 
 var app = document.getElementById('app');
@@ -311,7 +318,8 @@ function esc(s) {
   });
 }
 var WD = ['Вс', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб'];
-function wd(d) { var p = String(d).split('-').map(Number); return p.length === 3 ? WD[(p[2] + 2 * p[1] + 3 * (p[1] + 1) / 5 + p[0] + p[0] / 4 - p[0] / 100 + p[0] / 400) % 7 | 0] : ''; }
+var WDT = [0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4]; // смещения месяцев (Сакамото)
+function wd(d) { var p = String(d).split('-').map(Number); if (p.length !== 3) return ''; var y = p[0]; if (p[1] < 3) y--; return WD[(p[2] + WDT[p[1] - 1] + y + Math.floor(y / 4) - Math.floor(y / 100) + Math.floor(y / 400)) % 7]; }
 function dm(d) { var p = String(d).split('-'); return p.length === 3 ? p[2] + '.' + p[1] : String(d); }
 function pct(x) { return Math.round(100 * (Number(x) || 0)) + '%'; }
 function haptic() { if (TG && TG.HapticFeedback) { try { TG.HapticFeedback.impactOccurred('light'); } catch (e) {} } }
@@ -488,7 +496,7 @@ function render() {
 function vToday() {
   var d = S.data;
   var w = parseWorkout(d.todayText || d.tomorrowText);
-  var using = d.todayText ? 'сегодня' : 'завтра';
+  var using = (d.todayText && todayISO() === d.today) ? 'сегодня' : 'завтра';
   var nag = eveningNag(d);
   if (!d.todayText && !d.tomorrowText) {
     return (nag ? '<div class="card card-pad" style="border-color:rgba(255,204,0,.45)">' + nag + '</div>' : '') +
@@ -584,20 +592,60 @@ window.sendReport = function () {
   });
 };
 
+/* ---------- деталь дня (Календарь) ---------- */
+window.openDay = function (iso) {
+  haptic();
+  S.openDay = S.openDay === iso ? '' : iso;
+  render();
+};
+function dayDetailHtml(iso) {
+  var d = S.data;
+  var h = '<div class="day-detail">';
+  // факт тренировки из workouts (история приходит с сервера)
+  var fact = (d.history && d.history[iso]) || [];
+  if (fact.length) {
+    h += '<div class="cap" style="margin:2px 0 6px">🏋️ Сделано — ' + esc(fact[0][0] || '') + ' · ' + esc(fact[0][1] || '') + '</div>';
+    fact.forEach(function (r) {
+      h += '<div class="drow"><span class="dn">' + esc(r[2] || '') + '</span>' +
+        '<span class="dv">' + [r[3], r[4], r[5]].filter(String).join(' · ') + '</span></div>';
+    });
+  }
+  // еда дня
+  var meals = (d.food || []).filter(function (r) { return String(r[0]).slice(0, 10) === iso; });
+  if (meals.length) {
+    var kcal = 0, prot = 0;
+    meals.forEach(function (m) { kcal += Number(m[5]) || 0; prot += Number(m[7]) || 0; });
+    h += '<div class="cap" style="margin:8px 0 4px">🍽️ Еда: ' + Math.round(kcal) + ' ккал · Б ' + Math.round(prot) + ' г</div>';
+    meals.forEach(function (m) {
+      h += '<div class="drow"><span class="dn">' + esc(m[3] || '') + '</span>' +
+        '<span class="dv">' + (m[5] ? esc(m[5]) + ' ккал' : '—') + (m[7] ? ' · Б' + esc(m[7]) : '') + '</span></div>';
+    });
+  }
+  if (!fact.length && !meals.length) {
+    h += '<div class="cap" style="padding:4px 0">Нет фактов за этот день — только план: ' +
+      esc((d.plan || []).filter(function (p) { return p[1] === iso; }).map(function (p) { return p[3]; }).join(', ') || '—') + '</div>';
+  }
+  h += '</div>';
+  return h;
+}
+
 /* ---------- НЕДЕЛЯ ---------- */
 function vWeek() {
   var d = S.data;
   var rows = (d.plan || []).slice(-7).map(function (r) {
     var isToday = r[1] === d.today;
     var chip;
+    var open = S.openDay === r[1];
     if (r[4] === 'done' || r[4] === 'partial') chip = '<span class="chip ok">сделано</span>';
     else if (isToday) chip = '<span class="chip now">сейчас</span>';
     else if (r[4] === 'no_data' || r[4] === 'skipped') chip = '<span class="chip miss">пропуск</span>';
     else if (r[1] < d.today) chip = '<span class="chip miss">не отмечен</span>';
     else chip = '<span class="chip">' + (r[4] || 'план') + '</span>';
-    return '<div class="cell"><span class="c-main">' + wd(r[1]) + ' · ' + dm(r[1]) +
-      (isToday ? ' · <b>сегодня</b>' : '') + '</span>' +
-      '<span class="c-val">' + esc(r[3] || '') + ' ' + chip + '</span></div>';
+    return '<div class="cell" onclick="openDay(\'' + r[1] + '\')">' +
+      '<span class="c-main">' + wd(r[1]) + ' · ' + dm(r[1]) +
+      (isToday ? ' · <b>сегодня</b>' : '') + ' <span class="chev" style="display:inline;font-size:12px">' + (open ? '▾' : '▸') + '</span></span>' +
+      '<span class="c-val">' + esc(r[3] || '') + ' ' + chip + '</span></div>' +
+      (open ? dayDetailHtml(r[1]) : '');
   }).join('') || '<div class="empty"><div class="e-t">План пуст</div></div>';
   return '<div class="card">' + rows + '</div>' +
     '<div class="card"><div class="cell"><span class="c-main">Зал на этой неделе</span>' +
@@ -751,7 +799,7 @@ function eveningNag(d) {
   var doneMarked = (d.plan || []).some(function (r) { return r[1] === d.today && (r[4] === 'done' || r[4] === 'partial'); });
   var hh = d.state && d.state.server_hh ? Number(d.state.server_hh)
     : new Date(Date.now() + 3 * 3600 * 1000).getUTCHours(); // час MSK без зоны WebView
-  var evening = hh >= 19 || hh < 3; // окно вечера по MSK (19:00–02:59)
+  var evening = hh >= 19 || hh < 3; // вечернее окно MSK; утром НЕ пушим (по просьбе владельца)
   if (!evening || had || doneMarked || workoutDone) return '';
   return '<div style="display:flex;gap:10px;align-items:center">' +
     '<div style="font-size:26px">📷</div><div><div class="card-title" style="font-size:16px">Вечерняя сверка</div>' +
