@@ -113,7 +113,8 @@
   .ex.fail .ex-num { background: var(--danger); }
   .ex-name { flex: 1; min-width: 0; }
   .ex-name .t { font-size: 17px; line-height: 22px; font-weight: 600; }
-  .ex-name .s { font-size: 15px; color: var(--hint); line-height: 20px; margin-top: 1px; }
+  .ex-name .s { font-size: 15px; color: var(--hint); line-height: 20px;
+    margin-top: 3px; display: block; } /* v3.6: повторы — отдельной строкой, не сливаются */
   .chev { color: var(--hint); font-size: 14px; transition: transform .15s ease-out; }
   .ex.open .chev { transform: rotate(180deg); }
   .ex-body { display: none; padding: 0 16px 14px 56px; }
@@ -278,6 +279,8 @@
  * TelegramUI 2.1.13: тема читается из Telegram themeParams (не хардкод),
  * 8-сетка, тач ≥44px, табы внизу, Peak-End («Тренировка закрыта»),
  * empty-стейты с CTA, крупные числа — tabular-nums.
+ * v3.6: форма отчёта на «Сегодня»; легенда Прогресса убрана;
+ * «сегодня/завтра» — по локальной дате; name/spec не сливаются.
  * v3.5: вход без PIN; экран загрузки с Максом; назначенные
  * упражнения в раскрытом дне + комментарий и «отправить отчёт»;
  * «Недельная приверженность» → «Архив» со всеми неделями.
@@ -498,6 +501,10 @@ function parseWorkout(text) {
       var spec = '', hint = '';
       var sm = /^(.+?)\s*\((.+)\)$/.exec(name);
       if (sm) { name = sm[1]; hint = sm[2]; }
+      // v3.6: повторы, слипшиеся с именем («Гоблик приседание 4 × 8»),
+      // отрезаем в spec — имя отдельно, повторы отдельно
+      var tail = /^(.+?)\s+(\d+\s*×\s*\d.*)$/.exec(name);
+      if (tail) { name = tail[1]; spec = spec || tail[2]; }
       if (/^\d+\s*×\s*\d/.test(next)) {
         spec = next;
         var nm = /\((.+)\)$/.exec(next);
@@ -531,7 +538,12 @@ function vToday() {
   var tHead = /(Вс|Пн|Вт|Ср|Чт|Пт|Сб)\s*(\d{2})\.(\d{2})/.exec(String(d.todayText || ''));
   if (tHead && d.today && tHead[3] + '-' + tHead[2] !== d.today.slice(5)) d.todayText = '';
   var w = parseWorkout(d.todayText || d.tomorrowText);
-  var using = (d.todayText && todayISO() === d.today) ? 'сегодня' : 'завтра';
+  // v3.6: сверка по ЛОКАЛЬНОЙ дате + заголовку текста: старый /exec
+  // отдаёт завтрашний todayText — не называем его «сегодня»
+  var loc = todayISO();
+  var tHead2 = /(Вс|Пн|Вт|Ср|Чт|Пт|Сб)\s*(\d{2})\.(\d{2})/.exec(String(d.todayText || ''));
+  var textIsToday = d.todayText && tHead2 && (tHead2[3] + '-' + tHead2[2]) === loc.slice(5);
+  var using = textIsToday ? 'сегодня' : 'завтра';
   var nag = eveningNag(d);
   if (!d.todayText && !d.tomorrowText) {
     return (nag ? '<div class="card card-pad" style="border-color:rgba(255,204,0,.45)">' + nag + '</div>' : '') +
@@ -586,8 +598,10 @@ function vTodayCards(using, w) {
     '<div class="cap">Отмечай по ходу — прогресс сохраняется до отчёта</div></div></div>' +
     '</div>' + (exRows || '<div class="empty"><div class="e-t">Список пуст</div></div>') + '</div>' +
     '<div class="card card-pad">' +
-    '<button class="btn primary" onclick="sendReport()">Отправить отчёт агенту — ' + using + '</button>' +
-    '<div class="cap" style="margin-top:8px">Агент закоммитит отметки и комментарии вечером, как обычный отчёт из Telegram.</div></div>';
+    '<div class="card-title" style="font-size:17px">Комментарий к тренировке</div>' +
+    '<textarea id="todayc" placeholder="Как прошла тренировка целиком: самочувствие, замены, что мешало"></textarea>' +
+    '<button class="btn primary" style="margin-top:8px;width:100%" onclick="sendReport()">Отправить отчёт агенту — ' + using + '</button>' +
+    '<div class="cap" style="margin-top:8px">Агент закоммитит отметки, комментарии и общий комментарием вечером, как обычный отчёт из Telegram.</div></div>';
 }
 window.go = function (v) { haptic(); S.view = v; render(); window.scrollTo(0, 0); };
 window.finaleHide = function () {
@@ -608,6 +622,7 @@ window.exset = function (i, val) {
 window.sendReport = function () {
   var d = S.data;
   var w = parseWorkout(d.todayText || d.tomorrowText);
+  var general = (document.getElementById('todayc') || {}).value || '';
   var lines = [];
   Object.keys(S.ex).forEach(function (i) {
     var st = S.ex[i], e = w.ex[i];
@@ -619,8 +634,11 @@ window.sendReport = function () {
         (note ? ' (' + note + ')' : ''));
     }
   });
-  if (!lines.length) { say('Отметь упражнения или напиши комментарий — иначе отчёт пустой', 1); return; }
-  var text = 'Отчёт из Mini App (' + todayISO() + '):\n' + lines.join('\n');
+  if (!lines.length && !general.trim()) { say('Отметь упражнения или напиши комментарий — иначе отчёт пустой', 1); return; }
+  var text = 'Отчёт из Mini App (' + todayISO() + '):\n' +
+    (lines.length ? lines.join('\n') : '') +
+    (lines.length && general.trim() ? '\n' : '') +
+    (general.trim() ? 'Комментарий: ' + general.trim() : '');
   api('write', { kind: 'feedback', text: text }, function (r) {
     if (r && r.ok) { say('✅ Отчёт отправлен — агент закоммитит вечером'); S.ex = {}; render(); }
     else { say((r && r.reason) || 'не отправилось', 1); }
@@ -653,8 +671,8 @@ function dayDetailHtml(iso) {
     h += '<div style="margin:0 0 4px">';
     w.ex.forEach(function (e, i) {
       var st = factIdx[e.name] === undefined ? '?' : factIdx[e.name];
-      h += '<div class="drow"><span class="dn">' + esc(e.name) +
-        (e.spec ? ' <span class="cap">' + esc(e.spec) + '</span>' : '') + '</span>' +
+      h += '<div class="drow"><span class="dn"><b>' + esc(e.name) + '</b>' +
+        (e.spec ? '<span class="dv" style="display:block;text-align:left;margin-top:1px">' + esc(e.spec) + '</span>' : '') + '</span>' +
         '<span class="dv">' + st + '</span></div>';
     });
     h += '</div>';
@@ -884,7 +902,7 @@ function vProgress() {
     cells += '<div class="' + cls + '">' + parseInt(iso.slice(8), 10) + '</div>';
   });
   cells += '</div>';
-  var dot = '<div class="cap" style="margin-top:8px">зелёная заливка — тренировка · зелёный контур — еда в норме · жёлтый контур — лёгкий перебор · красная заливка — сильный перебор/пропуск · серый контур — активности не было · рамка — сегодня · пунктир — впереди</div>';
+  var dot = ''; // v3.6: легенда убрана по просьбе владельца — цвета говорят сами
   var evening = eveningNag(d);
   var w = d.weight || [];
   var last = w.length ? w[w.length - 1] : null;
@@ -1002,7 +1020,7 @@ function vMore() {
     '<div class="card">' + (gym || '<div class="empty"><div class="e-t">Фото ещё не добавляли</div></div>') + '</div>' +
     '<div class="card card-pad"><button class="btn secondary" onclick="uiGymPhoto()">📷 Прикрепить фото тренажёра</button>' +
     '<div class="cap" style="margin-top:8px">Фото уходит агенту (status=new) — он внесёт в каталог до следующей тренировки.</div></div>' +
-    '<div class="card card-pad"><div class="cap">MaxFit Box v3.5 (miniapp v3.4) · данные — твоя Google-книга · ' +
+    '<div class="card card-pad"><div class="cap">MaxFit Box v3.5 (miniapp v3.5) · данные — твоя Google-книга · ' +
     'PIN хранится на устройстве · <a href="#" class="link" onclick="resetPin();return false">сменить PIN</a>' +
     '<br>Отчёты и правки подхватываются вечерним циклом агента (22:00 MSK).</div></div>';
 }
