@@ -1,4 +1,4 @@
-# MaxFit — фронт Telegram Mini App
+# MaxFit - фронт Telegram Mini App
 
 Персональный Mini App для Telegram. Экраны: «Сегодня» (план и отчёт по
 тренировке), Неделя, Питание (таргеты дня и фото блюда), Прогресс, Цели
@@ -23,16 +23,16 @@ GitHub Pages на бесплатном плане обслуживает тол�
 | Файл | Назначение |
 | --- | --- |
 | `index.html` | приложение целиком: разметка, стили и логика одним файлом |
-| `config.json` | `{"api": "<URL>/exec"}` — адрес Apps Script Web App, куда Mini App шлёт отчёты и фото |
+| `config.json` | `{"api": "<URL>/exec"}`: адрес Apps Script Web App, куда Mini App шлёт отчёты и фото |
 | `max.jpg` | картинка тренера Макса на экране входа |
 | `README.md` | этот файл |
 | `LICENSE` | MIT |
 
 ## Основной репозиторий
 
-Хотите такой дневник себе? Коробка MaxFit — [github.com/ASDemin/maxfit]
+Хотите такой дневник себе? Коробка MaxFit: [github.com/ASDemin/maxfit]
 (https://github.com/ASDemin/maxfit): протокол агента, шаблоны Apps Script,
 движок книги и инструкция установки. Начните с
-`maxfit-box/MaxFitSetup.md` — положите файл агенту и напишите
+`maxfit-box/MaxFitSetup.md`: положите файл агенту и напишите
 «настроить MaxFit». Репозиторий для фронта агент создаст сам, понадобится
 только ваш GitHub-аккаунт (подшаг 3.7 в MaxFitSetup.md).
