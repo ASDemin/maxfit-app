@@ -593,7 +593,7 @@ function vTodayCards(using, w) {
       '<button class="btn small secondary' + (st === 'done' ? ' on' : '') + '" onclick="exset(' + i + ',\'done\')">✓ Выполнено</button>' +
       '<button class="btn small danger' + (st === 'fail' ? ' on' : '') + '" onclick="exset(' + i + ',\'fail\')">Не выполнил</button>' +
       '</div>' +
-      '<textarea id="exc' + i + '"' + (e.isNew ? ' placeholder="Новое от аналитика — прокомментируй: как зашло, что изменить"' : ' placeholder="Комментарий: вес, замены, самочувствие"') + '> +
+      '<textarea id="exc' + i + '"' + (e.isNew ? ' placeholder="Новое от аналитика — прокомментируй: как зашло, что изменить"' : ' placeholder="Комментарий: вес, замены, самочувствие"') + '>' +
       esc(S.ex[i] && S.ex[i].note || '') + '</textarea></div></div>';
   }).join('');
   return '<div class="card"><div class="card-pad">' +
