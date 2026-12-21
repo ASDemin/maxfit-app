@@ -389,6 +389,11 @@ function api(fn, payload, cb, extra) {
     .catch(function () {})
     .then(function () { boot(); });
 })();
+document.addEventListener('input', function (ev) {
+  var t = ev.target;
+  if (t && (String(t.id).indexOf('exc') === 0 || t.id === 'todayc')) saveMarks();
+});
+
 function boot() {
   // v3.5: PIN-гейт снят — сразу грузим; гейт остался как экран загрузки
   var g = document.getElementById('gate');
@@ -481,6 +486,7 @@ function loadDone(r) {
   S.data = r.data;
   document.getElementById('hdr').classList.remove('hidden');
   document.getElementById('tabbar').style.display = 'flex';
+  loadMarks();
   document.getElementById('h_sub').textContent =
     'вес ' + (S.data.state.current_weight_kg || '—') + ' кг · ' +
     String(S.data.state.current_gym_week || '').split(' ')[0];
@@ -490,13 +496,16 @@ function loadDone(r) {
 /* ============ парсер тренировки ============ */
 function parseWorkout(text) {
   var lines = String(text || '').split('\n').map(function (s) { return s.trim(); });
-  var meta = { title: '', venue: '', goal: '', regime: '', ex: [] };
+  var meta = { title: '', venue: '', goal: '', regime: '', ex: [], finish: '' };
   var i = 1;
   if (lines.length > 1) meta.title = lines[1];
   for (; i < lines.length; i++) {
     var L = lines[i];
     if (/^Цель:/i.test(L)) { meta.goal = L; continue; }
     if (/^Режим:/i.test(L)) { meta.regime = L; continue; }
+    // v3.11: блок «Финиш: …» после упражнений — в карточку финиша
+    var fm = /^[Фф]иниш:?\s*(.+)$/.exec(L);
+    if (fm && !/^\d/.test(L)) { meta.finish = fm[1]; continue; }
     if (!meta.venue && /[~≈]\d+\s*мин/.test(L) && !/^\d\./.test(L)) { meta.venue = L; continue; }
     var m = /^(\d+)\.\s*(.+)$/.exec(L);
     if (m && !/^[Зз]алог|^[Оо]тдых:|^[Оо]тч[её]т:|^🎯|^[#№]/.test(m[2])) {
@@ -531,6 +540,7 @@ function parseWorkout(text) {
 var TITLES = { today: 'Сегодня', week: 'Календарь', food: 'Питание',
   progress: 'Прогресс', goals: 'Цели', more: 'Ещё' };
 function render() {
+  _restoreNotes();
   document.querySelectorAll('#tabbar button').forEach(function (b) {
     b.classList.toggle('active', b.dataset.v === S.view);
   });
@@ -596,6 +606,18 @@ function vTodayCards(using, w) {
       '<textarea id="exc' + i + '"' + (e.isNew ? ' placeholder="Новое от аналитика — прокомментируй: как зашло, что изменить"' : ' placeholder="Комментарий: вес, замены, самочувствие"') + '>' +
       esc(S.ex[i] && S.ex[i].note || '') + '</textarea></div></div>';
   }).join('');
+  // v3.11: карточка «Финиш» — блок после упражнений (Ходьба на дорожке и т.п.)
+  var fin = '';
+  if (w.finish) {
+    var fst = (S.ex['fin'] || {}).status || '';
+    fin = '<div class="card"><div class="card-pad">' +
+      '<div class="card-title" style="font-size:17px">Финиш</div>' +
+      '<div class="cap" style="margin:2px 0 6px">' + esc(w.finish) + '</div>' +
+      '<div class="btnrow">' +
+      '<button class="btn small secondary' + (fst === 'done' ? ' on' : '') + '" onclick="exset(\'fin\',\'done\')">✓ Выполнено</button>' +
+      '<button class="btn small danger' + (fst === 'fail' ? ' on' : '') + '" onclick="exset(\'fin\',\'fail\')">Не выполнил</button>' +
+      '</div></div></div>';
+  }
   return '<div class="card"><div class="card-pad">' +
     (w.title ? '<div class="card-title">' + esc(w.title) + (using === 'завтра' ? ' · завтра' : '') + '</div>' : '') +
     (w.venue ? '<div class="cap" style="margin:2px 0 4px">' + esc(w.venue) + '</div>' : '') +
@@ -606,13 +628,13 @@ function vTodayCards(using, w) {
     '<div class="ring" style="--p:' + (w.ex.length ? Math.round(100 * marked / w.ex.length) : 0) + '">' +
     '<i>' + marked + '/' + w.ex.length + '</i></div>' +
     '<div><div class="card-title" style="font-size:17px">Упражнения</div>' +
-    '<div class="cap">Отмечай по ходу — прогресс сохраняется до отчёта</div></div></div>' +
+    '<div class="cap">Отмечай по ходу — отметки хранятся на устройстве и переживают перезапуск</div></div></div>' +
     '</div>' + (exRows || '<div class="empty"><div class="e-t">Список пуст</div></div>') + '</div>' +
     '<div class="card card-pad">' +
     '<div class="card-title" style="font-size:17px">Комментарий к тренировке</div>' +
     '<textarea id="todayc" placeholder="Как прошла тренировка целиком: самочувствие, замены, что мешало"></textarea>' +
     '<button class="btn primary" style="margin-top:8px;width:100%" onclick="sendReport()">Отправить отчёт агенту — ' + using + '</button>' +
-    '<div class="cap" style="margin-top:8px">Агент закоммитит отметки, комментарии и общий комментарием вечером, как обычный отчёт из Telegram.</div></div>';
+    '<div class="cap" style="margin-top:8px">Агент закоммитит отметки, комментарии и общий комментарием вечером, как обычный отчёт из Telegram.</div></div>' + fin;
 }
 window.go = function (v) { haptic(); S.view = v; render(); window.scrollTo(0, 0); };
 window.finaleHide = function () {
@@ -621,11 +643,42 @@ window.finaleHide = function () {
   render();
 };
 window.tog = function (i) { haptic(); var el = document.getElementById('ex' + i); el.classList.toggle('open'); };
+// v3.11: отметки и комментарии — в localStorage, переживают перезапуск WebView
+function saveMarks() {
+  if (!S.data) return;
+  var marks = { ex: S.ex, note: (document.getElementById('todayc') || {}).value || '' };
+  try { localStorage.setItem('maxfit_marks_' + todayISO(), JSON.stringify(marks)); } catch (e) {}
+}
+function loadMarks() {
+  try {
+    var raw = localStorage.getItem('maxfit_marks_' + todayISO());
+    if (!raw) return;
+    var marks = JSON.parse(raw);
+    if (marks && marks.ex) { S.ex = marks.ex; }
+    if (marks && typeof marks.note === 'string' && !document.getElementById('todayc')) {
+      setTimeout(function () { var t = document.getElementById('todayc'); if (t) t.value = marks.note; }, 50);
+    }
+  } catch (e) {}
+}
+// v3.11: вернуть сохранённые тексты в textarea после render
+function _restoreNotes() {
+  if (!S.data) return;
+  try {
+    var raw = localStorage.getItem('maxfit_marks_' + todayISO());
+    if (!raw) return;
+    var marks = JSON.parse(raw);
+    Object.keys((marks.ex || {})).forEach(function (i) {
+      var ta = document.getElementById('exc' + i);
+      if (ta && !ta.value && marks.ex[i].note) ta.value = marks.ex[i].note;
+    });
+  } catch (e) {}
+}
 window.exset = function (i, val) {
   haptic();
   var st = S.ex[i] || {};
   st.status = st.status === val ? '' : val;
   S.ex[i] = st;
+  saveMarks();
   render();
   var el = document.getElementById('ex' + i);
   if (el && st.status) { el.classList.add('open'); }
@@ -645,13 +698,25 @@ window.sendReport = function () {
         (note ? ' (' + note + ')' : ''));
     }
   });
+  if (w.finish) {
+    var fst = (S.ex['fin'] || {}).status || '';
+    if (fst) {
+      lines.push('Финиш: ' + w.finish + ' — ' +
+        (fst === 'done' ? 'выполнено' : 'не выполнил'));
+    }
+  }
   if (!lines.length && !general.trim()) { say('Отметь упражнения или напиши комментарий — иначе отчёт пустой', 1); return; }
   var text = 'Отчёт из Mini App (' + todayISO() + '):\n' +
     (lines.length ? lines.join('\n') : '') +
     (lines.length && general.trim() ? '\n' : '') +
     (general.trim() ? 'Комментарий: ' + general.trim() : '');
   api('write', { kind: 'feedback', text: text }, function (r) {
-    if (r && r.ok) { say('✅ Отчёт отправлен — агент закоммитит вечером'); S.ex = {}; render(); }
+    if (r && r.ok) {
+      say('✅ Отчёт отправлен — агент закоммитит вечером. Отметки обнулены — новая тренировка, новый счёт');
+      S.ex = {};
+      try { localStorage.removeItem('maxfit_marks_' + todayISO()); } catch (e) {}
+      render();
+    }
     else { say((r && r.reason) || 'не отправилось', 1); }
   });
 };
