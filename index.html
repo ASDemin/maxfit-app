@@ -115,6 +115,10 @@
   .ex-name .t { font-size: 17px; line-height: 22px; font-weight: 600; }
   .ex-name .s { font-size: 15px; color: var(--hint); line-height: 20px;
     margin-top: 3px; display: block; } /* v3.6: повторы — отдельной строкой, не сливаются */
+  .badge-new { display:inline-block; margin-left:8px; padding:2px 8px; border-radius:10px;
+    background:rgba(255,152,0,.18); color:#ffb74d; font-size:12px; font-weight:600; white-space:nowrap; }
+  .ex.new-ex { border-color:rgba(255,152,0,.55); }
+  .ex.new-ex .ex-num { background:rgba(255,152,0,.18); color:#ffb74d; }
   .chev { color: var(--hint); font-size: 14px; transition: transform .15s ease-out; }
   .ex.open .chev { transform: rotate(180deg); }
   .ex-body { display: none; padding: 0 16px 14px 56px; }
@@ -497,6 +501,12 @@ function parseWorkout(text) {
     var m = /^(\d+)\.\s*(.+)$/.exec(L);
     if (m && !/^[Зз]алог|^[Оо]тдых:|^[Оо]тч[её]т:|^🎯|^[#№]/.test(m[2])) {
       var name = m[2];
+      // v3.10: маркер нового упражнения/метода от аналитика («3. 🆕 Имя…»)
+      var isNew = false;
+      var nm0 = /^🆕\s*(.+)$/.exec(name);
+      if (nm0) { isNew = true; name = nm0[1]; }
+      var nm1 = /^(.+?)\s*\(новое[^)]*\)$/i.exec(name);
+      if (nm1) { isNew = true; name = nm1[1]; }
       var next = lines[i + 1] || '';
       var spec = '', hint = '';
       var sm = /^(.+?)\s*\((.+)\)$/.exec(name);
@@ -511,7 +521,7 @@ function parseWorkout(text) {
         if (nm) hint = hint ? hint + '; ' + nm[1] : nm[1];
         i++;
       }
-      meta.ex.push({ name: name, spec: spec, hint: hint });
+      meta.ex.push({ name: name, spec: spec, hint: hint, isNew: isNew });
     }
   }
   return meta;
@@ -570,11 +580,12 @@ function vTodayCards(using, w) {
   var marked = Object.keys(S.ex).filter(function (i) { return S.ex[i].status; }).length;
   var exRows = w.ex.map(function (e, i) {
     var st = S.ex[i] ? S.ex[i].status : '';
-    return '<div class="ex' + (st ? ' ' + st : '') + '" id="ex' + i + '">' +
+    return '<div class="ex' + (st ? ' ' + st : '') + (e.isNew ? ' new-ex' : '') + '" id="ex' + i + '">' +
       '<div class="ex-head" onclick="tog(' + i + ')">' +
       '<span class="ex-num">' + (i + 1) + '</span>' +
       '<span class="ex-name"><span class="t">' + esc(e.name) + '</span>' +
       (e.spec ? '<span class="s">' + esc(e.spec) + '</span>' : '') + '</span>' +
+      (e.isNew ? '<span class="badge-new">🆕 новое</span>' : '') +
       '<span class="chev">▾</span></div>' +
       '<div class="ex-body"><div class="hint-line">' +
       (e.hint ? '💡 ' + esc(e.hint) : 'Отметь по ходу тренировки') + '</div>' +
@@ -582,7 +593,7 @@ function vTodayCards(using, w) {
       '<button class="btn small secondary' + (st === 'done' ? ' on' : '') + '" onclick="exset(' + i + ',\'done\')">✓ Выполнено</button>' +
       '<button class="btn small danger' + (st === 'fail' ? ' on' : '') + '" onclick="exset(' + i + ',\'fail\')">Не выполнил</button>' +
       '</div>' +
-      '<textarea id="exc' + i + '" placeholder="Комментарий: вес, замены, самочувствие">' +
+      '<textarea id="exc' + i + '"' + (e.isNew ? ' placeholder="Новое от аналитика — прокомментируй: как зашло, что изменить"' : ' placeholder="Комментарий: вес, замены, самочувствие"') + '> +
       esc(S.ex[i] && S.ex[i].note || '') + '</textarea></div></div>';
   }).join('');
   return '<div class="card"><div class="card-pad">' +
