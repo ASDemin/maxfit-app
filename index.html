@@ -183,6 +183,10 @@
   .cal .d.r { background: rgba(229,57,53,.85); color: #fff; }   /* сильный перебор/пропуск */
   .cal .d.m { background: rgba(229,57,53,.85); color: #fff; }   /* пропущенный день */
   .cal .d.t { outline: 2px solid var(--link); outline-offset: 1px; } /* сегодня — рамка синим */
+  .avatar { width: 76px; height: 76px; border-radius: 50%; object-fit: cover;
+    border: 3px solid var(--outline); display: inline-block; } /* v3.14: фото атлета */
+  .av-emoji { display: inline-flex; align-items: center; justify-content: center;
+    font-size: 42px; background: var(--tertiary); }
 
   /* поля */
   label { display: block; font-size: 13px; line-height: 20px; color: var(--hint);
@@ -274,9 +278,8 @@
   <button data-v="today" class="active"><span class="ico">💪</span>Сегодня</button>
   <button data-v="week"><span class="ico">📅</span>Календарь</button>
   <button data-v="food"><span class="ico">🍽️</span>Питание</button>
-  <button data-v="progress"><span class="ico">📊</span>Прогресс</button>
-  <button data-v="goals"><span class="ico">🎯</span>Цели</button>
-  <button data-v="more"><span class="ico">⋯</span>Ещё</button>
+  <button data-v="progress"><span class="ico">📖</span>Дневник</button>
+  <button data-v="athlete"><span class="ico">🧍</span>Атлет</button>
 </div>
 <div class="banner" id="banner"></div>
 
@@ -549,7 +552,7 @@ function render() {
     b.classList.toggle('active', b.dataset.v === S.view);
   });
   var views = { today: vToday, week: vWeek, food: vFood,
-    progress: vProgress, goals: vGoals, more: vMore };
+    progress: vProgress, athlete: vAthlete };
   app.innerHTML = views[S.view]();
   document.getElementById('h_title').textContent = TITLES[S.view];
 }
@@ -591,15 +594,47 @@ function vToday() {
     vTodayCards(using, w);
 }
 function vTodayCards(using, w) {
-  var marked = Object.keys(S.ex).filter(function (i) { return S.ex[i].status; }).length;
+  // v3.14: факты, закоммиченные агентом, подкрашивают упражнение даже если
+  // локальных отметок нет (новое устройство / чистый кэш) — прогресс не теряется
+  var d = S.data;
+  var fact = (d.history && d.history[todayISO()]) || [];
+  var fstatus = {}, fnote = {};
+  w.ex.forEach(function (e, i) {
+    for (var k = 0; k < fact.length; k++) {
+      if (sameExercise_(e.name, fact[k][2])) {
+        fstatus[i] = factStatus2(fact[k][4], fact[k][5]);
+        var n = [fact[k][4], fact[k][5]].filter(String).join(' · ');
+        if (n && n !== 'выполнено' && n !== 'сделано') fnote[i] = n;
+        break;
+      }
+    }
+  });
+  var finFact = null;
+  if (w.finish) {
+    for (var k2 = 0; k2 < fact.length; k2++) {
+      if (sameExercise_(w.finish, fact[k2][2]) || /финиш/i.test(String(fact[k2][2]))) {
+        finFact = { st: factStatus2(fact[k2][4], fact[k2][5]),
+          note: [fact[k2][4], fact[k2][5]].filter(String).join(' · ') };
+        break;
+      }
+    }
+  }
+  function rowClass(i, st, srv) { // локальная отметка приоритетна, иначе факт агента
+    if (st) return st;
+    if (srv === '✓') return 'done';
+    if (srv === '✗') return 'fail';
+    return '';
+  }
   var exRows = w.ex.map(function (e, i) {
     var st = S.ex[i] ? S.ex[i].status : '';
-    return '<div class="ex' + (st ? ' ' + st : '') + (e.isNew ? ' new-ex' : '') + '" id="ex' + i + '">' +
+    var srv = st ? '' : (fstatus[i] || '');
+    return '<div class="ex' + (rowClass(i, st, srv) ? ' ' + rowClass(i, st, srv) : '') + (e.isNew ? ' new-ex' : '') + '" id="ex' + i + '">' +
       '<div class="ex-head" onclick="tog(' + i + ')">' +
       '<span class="ex-num">' + (i + 1) + '</span>' +
       '<span class="ex-name"><span class="t">' + esc(e.name) + '</span>' +
       (e.spec ? '<span class="s">' + esc(e.spec) + '</span>' : '') + '</span>' +
       (e.isNew ? '<span class="badge-new">🆕 новое</span>' : '') +
+      (fnote[i] ? ' <button class="btn small secondary" style="min-height:24px;padding:2px 8px;font-size:12px" onclick="event.stopPropagation();exNote(\'' + esc(e.name).replace(/'/g, "\\'") + '\',\'' + esc(fnote[i]).replace(/'/g, "\\'") + '\')">💬</button>' : '') +
       '<span class="chev">▾</span></div>' +
       '<div class="ex-body"><div class="hint-line">' +
       (e.hint ? '💡 ' + esc(e.hint) : 'Отметь по ходу тренировки') + '</div>' +
@@ -610,18 +645,28 @@ function vTodayCards(using, w) {
       '<textarea id="exc' + i + '"' + (e.isNew ? ' placeholder="Новое от аналитика — прокомментируй: как зашло, что изменить"' : ' placeholder="Комментарий: вес, замены, самочувствие"') + '>' +
       esc(S.ex[i] && S.ex[i].note || '') + '</textarea></div></div>';
   }).join('');
-  // v3.11: карточка «Финиш» — блок после упражнений (Ходьба на дорожке и т.п.)
-  var fin = '';
+  // v3.14: «Финиш» — последнее упражнение списка (не отдельная карточка), в кольце тоже
   if (w.finish) {
     var fst = (S.ex['fin'] || {}).status || '';
-    fin = '<div class="card"><div class="card-pad">' +
-      '<div class="card-title" style="font-size:17px">Финиш</div>' +
-      '<div class="cap" style="margin:2px 0 6px">' + esc(w.finish) + '</div>' +
+    var fsrv = fst ? '' : (finFact ? finFact.st : '');
+    exRows += '<div class="ex' + (rowClass('fin', fst, fsrv) ? ' ' + rowClass('fin', fst, fsrv) : '') + '" id="exfin">' +
+      '<div class="ex-head" onclick="tog(\'fin\')">' +
+      '<span class="ex-num">' + (w.ex.length + 1) + '</span>' +
+      '<span class="ex-name"><span class="t">Финиш: ' + esc(w.finish) + '</span></span>' +
+      (finFact && finFact.note && finFact.note !== 'выполнено' ?
+        ' <button class="btn small secondary" style="min-height:24px;padding:2px 8px;font-size:12px" onclick="event.stopPropagation();exNote(\'Финиш\',\'' + esc(finFact.note).replace(/'/g, "\\'") + '\')">💬</button>' : '') +
+      '<span class="chev">▾</span></div>' +
+      '<div class="ex-body"><div class="hint-line">Заминка в конце тренировки</div>' +
       '<div class="btnrow">' +
       '<button class="btn small secondary' + (fst === 'done' ? ' on' : '') + '" onclick="exset(\'fin\',\'done\')">✓ Выполнено</button>' +
       '<button class="btn small danger' + (fst === 'fail' ? ' on' : '') + '" onclick="exset(\'fin\',\'fail\')">Не выполнил</button>' +
       '</div></div></div>';
   }
+  // кольцо: упражнения + финиш, отметка или факт агента
+  var total = w.ex.length + (w.finish ? 1 : 0);
+  var marked = w.ex.filter(function (e, i) {
+    return (S.ex[i] || {}).status === 'done' || (!S.ex[i] && fstatus[i] === '✓');
+  }).length + ((S.ex['fin'] || {}).status === 'done' || (!(S.ex['fin'] || {}).status && finFact && finFact.st === '✓') ? 1 : 0);
   return '<div class="card"><div class="card-pad">' +
     (w.title ? '<div class="card-title">' + esc(w.title) + (using === 'завтра' ? ' · завтра' : '') + '</div>' : '') +
     (w.venue ? '<div class="cap" style="margin:2px 0 4px">' + esc(w.venue) + '</div>' : '') +
@@ -629,16 +674,16 @@ function vTodayCards(using, w) {
     (w.regime ? '<div class="cap">' + esc(w.regime) + '</div>' + '</div></div>' : '</div></div>') +
     '<div class="card"><div class="card-pad" style="padding-bottom:4px">' +
     '<div style="display:flex;align-items:center;gap:12px">' +
-    '<div class="ring" style="--p:' + (w.ex.length ? Math.round(100 * marked / w.ex.length) : 0) + '">' +
-    '<i>' + marked + '/' + w.ex.length + '</i></div>' +
+    '<div class="ring" style="--p:' + (total ? Math.round(100 * marked / total) : 0) + '">' +
+    '<i>' + marked + '/' + total + '</i></div>' +
     '<div><div class="card-title" style="font-size:17px">Упражнения</div>' +
-    '<div class="cap">Отмечай по ходу — отметки хранятся на устройстве и переживают перезапуск</div></div></div>' +
+    '<div class="cap">Зелёное = сделано: твои отметки + отчёты, закоммиченные агентом</div></div></div>' +
     '</div>' + (exRows || '<div class="empty"><div class="e-t">Список пуст</div></div>') + '</div>' +
     '<div class="card card-pad">' +
     '<div class="card-title" style="font-size:17px">Комментарий к тренировке</div>' +
     '<textarea id="todayc" placeholder="Как прошла тренировка целиком: самочувствие, замены, что мешало"></textarea>' +
     '<button class="btn primary" style="margin-top:8px;width:100%" onclick="sendReport()">Отправить отчёт агенту — ' + using + '</button>' +
-    '<div class="cap" style="margin-top:8px">Агент закоммитит отметки, комментарии и общий комментарием вечером, как обычный отчёт из Telegram.</div></div>' + fin;
+    '<div class="cap" style="margin-top:8px">Агент закоммитит отметки, комментарии и общий комментарием вечером, как обычный отчёт из Telegram.</div></div>';
 }
 window.go = function (v) { haptic(); S.view = v; render(); window.scrollTo(0, 0); };
 window.finaleHide = function () {
@@ -755,6 +800,22 @@ function factDone_(reps, weight) {
   if (/мин|сек/.test(s2)) return true;                       // «7 мин», «20 сек»
   return false;
 }
+// v3.14: доля выполненных упражнений дня (для заливки квадрата активности)
+function dayFraction_(iso) {
+  var d = S.data;
+  var facts = (d.history && d.history[iso]) || [];
+  var wt = (d.workoutTexts || {})[iso];
+  var planRow = (d.plan || []).filter(function (p) { return p[1] === iso; })[0];
+  if (wt) {
+    var w = parseWorkout(wt);
+    var total = (w.ex.length + (w.finish ? 1 : 0)) || 1;
+    var done = facts.filter(function (r) { return factStatus2(r[4], r[5]) === '✓'; }).length;
+    return Math.max(0, Math.min(1, done / total));
+  }
+  if (planRow && planRow[4] === 'done') return 1;
+  if (planRow && planRow[4] === 'partial') return 0.5;
+  return (d.workoutDays || []).indexOf(iso) >= 0 ? 1 : 0;
+}
 function factStatus2(reps, weight) {
   var s2 = String(reps || '').toLowerCase();
   if (/не сделал|не выполнил|fail/.test(s2)) return '✗';
@@ -788,7 +849,7 @@ function dayDetailHtml(iso) {
         if (matched[k] === undefined && sameExercise_(e.name, fact[k][2])) { matched[k] = e.name; break; }
       }
     });
-    h += '<div class="cap" style="margin:8px 0 2px">📌 Назначено ' + w.ex.length + ' упр.:</div>';
+    h += '<div class="cap" style="margin:8px 0 2px">📌 Упражнения:</div>';
     h += '<div style="margin:0 0 4px">';
     w.ex.forEach(function (e, i) {
       var hit = fact.filter(function (r, k) { return matched[k] === e.name; });
@@ -802,13 +863,25 @@ function dayDetailHtml(iso) {
           ' <button class="btn small secondary" style="min-height:24px;padding:2px 8px;font-size:12px" onclick="exNote(\'' + esc(e.name).replace(/'/g, "\\'") + '\',\'' + esc(note).replace(/'/g, "\\'") + '\')">💬</button>' : '') +
         '</span></div>';
     });
-    h += '</div>';
-  }
-  // v3.12: «Сделано» — факты, не сматченные с назначенным (чтобы не дублировать)
-  var rest = fact.filter(function (r, k) { return matched[k] === undefined; });
-  if (rest.length) {
-    h += '<div class="cap" style="margin:8px 0 6px">💪 Сделано (по твоим отчётам):</div>';
-    rest.forEach(function (r, idx) {
+    // v3.14: финиш — последнее упражнение списка, считается вместе со всеми
+    if (w.finish) {
+      var fhit = null;
+      for (var fk = 0; fk < fact.length; fk++) {
+        if (matched[fk] === undefined && (sameExercise_(w.finish, fact[fk][2]) || /финиш/i.test(String(fact[fk][2])))) {
+          fhit = fact[fk]; matched[fk] = w.finish; break;
+        }
+      }
+      var fst2 = fhit ? factStatus2(fhit[4], fhit[5]) : '—';
+      var fnote2 = fhit ? [fhit[4], fhit[5]].filter(String).join(' · ') : '';
+      h += '<div class="drow' + (fhit ? (fst2 === '✗' ? ' fail' : ' done') : '') + '"><span class="dn"><b>Финиш: ' + esc(w.finish) + '</b></span>' +
+        '<span class="dv">' + fst2 +
+        (fnote2 && fnote2 !== 'выполнено' && fnote2 !== 'сделано' ?
+          ' <button class="btn small secondary" style="min-height:24px;padding:2px 8px;font-size:12px" onclick="exNote(\'Финиш\',\'' + esc(fnote2).replace(/'/g, "\\'") + '\')">💬</button>' : '') +
+        '</span></div>';
+    }
+    // v3.14: сделанное сверх плана — строками в общий список, без отдельного блока
+    fact.forEach(function (r, k) {
+      if (matched[k] !== undefined) return;
       var note = [r[4], r[5]].filter(String).join(' · ');
       var st = factStatus2(r[4], r[5]);
       h += '<div class="drow' + (st === '✗' ? ' fail' : ' done') + '"><span class="dn">' + esc(r[2] || '') + '</span>' +
@@ -817,6 +890,7 @@ function dayDetailHtml(iso) {
           ' <button class="btn small secondary" style="min-height:24px;padding:2px 8px;font-size:12px" onclick="exNote(\'' + esc(r[2] || '').replace(/'/g, "\\'") + '\',\'' + esc(note).replace(/'/g, "\\'") + '\')">💬</button>' : '') +
         '</span></div>';
     });
+    h += '</div>';
   }
   // еда дня
   var meals = (d.food || []).filter(function (r) { return String(r[0]).slice(0, 10) === iso; });
@@ -901,7 +975,7 @@ function vWeek() {
     '<span class="c-val">' + esc(d.state.current_gym_week || '—') + '</span></div>' +
     '<div class="cell"><span class="c-main">Следующая неделя</span>' +
     '<span class="c-val">' + esc(d.state.next_week_gym || '—') + '</span></div></div>' +
-    '<div class="card card-pad"><button class="btn secondary" onclick="go(\'more\')">Сменить зал недели — в разделе «Ещё»</button></div>';
+    '<div class="card card-pad"><button class="btn secondary" onclick="go(\'athlete\')">Сменить зал недели — в разделе «Атлет»</button></div>';
 }
 
 /* ---------- ПИТАНИЕ ---------- */
@@ -918,7 +992,7 @@ function vFood() {
   var histRows = (d.food || []).slice().reverse().map(function (r) {
     var dd = String(r[0]).slice(0, 10);
     return '<div class="cell' + (dd === d.today ? ' now' : '') + '">' +
-      '<span class="c-main"><b>' + (dd === d.today ? 'сегодня' : dm(dd)) + '</b>. ' + esc(strTime_(r[1])) + '. ' + esc(r[3] || '') + '</span>' +
+      '<span class="c-main"><b>' + (dd === d.today ? 'сегодня' : dm(dd)) + '</b> · ' + esc(r[3] || '') + '</span>' +
       '<span class="c-val">' + (r[5] ? esc(r[5]) + ' ккал' : '—') +
       (r[7] ? ' · Б ' + esc(r[7]) + ' г' : '') + '</span></div>';
   }).join('') || '<div class="empty"><div class="e-t">Дневник пуст</div>' +
@@ -1077,8 +1151,16 @@ function vProgress() {
       for (var e = 0; e < col; e++) { cells += '<div class="d e"></div>'; mcount++; }
     }
     mcount++;
-    var cls = 'd';
-    if (days[iso]) cls += ' w';
+    var cls = 'd', stl = '';
+    if (days[iso]) { // v3.14: тренировочный день — заливка пропорционально сделанному
+      var frac = dayFraction_(iso);
+      if (frac >= 0.999) cls += ' w';
+      else if (frac > 0.001) {
+        var p = Math.round(100 * frac);
+        cls += ' o';
+        stl = ' style="background:linear-gradient(to top,rgba(45,164,78,.85) ' + p + '%,transparent ' + p + '%)"';
+      } else cls += ' g';
+    }
     else if (food[iso] && iso <= d.today) { // день прошёл: питание важнее статуса плана
       var over = kcalT ? food[iso].kcal - kcalT : 0;
       if (!food[iso].photo) cls += ' g';               // фото нет — серый аутлайн
@@ -1090,7 +1172,7 @@ function vProgress() {
     else if (iso <= d.today) cls += ' g';             // активности не было — серый аутлайн
     else if (iso > d.today) cls += ' f';
     if (iso === d.today) cls += ' t';
-    cells += '<div class="' + cls + '">' + parseInt(iso.slice(8), 10) + '</div>';
+    cells += '<div class="' + cls + '"' + stl + '>' + parseInt(iso.slice(8), 10) + '</div>';
   });
   cells += '</div>';
   var dot = ''; // v3.6: легенда убрана по просьбе владельца — цвета говорят сами
@@ -1136,7 +1218,7 @@ function eveningNag(d) {
   return '<div style="display:flex;gap:10px;align-items:center">' +
     '<div style="font-size:26px">📷</div><div><div class="card-title" style="font-size:16px">Вечерняя сверка</div>' +
     '<div class="cap" style="margin-top:2px">Сегодня нет фото еды и отметок. Загляни в журнал еды — ' +
-    'прикрепи фото блюда (Прогресс раскрасит день), а тренировку отметь в «Сегодня».</div></div></div>' +
+    'прикрепи фото блюда (Дневник раскрасит день), а тренировку отметь в «Сегодня».</div></div></div>' +
     '<button class="btn primary" style="margin-top:10px" onclick="go(\'food\')">Открыть питание</button>';
 }
 function weightBar() {
@@ -1184,9 +1266,23 @@ window.saveGoal = function (i) {
   });
 };
 
-/* ---------- ЕЩЕ ---------- */
-function vMore() {
+/* ---------- АТЛЕТ (бывш. Ещё + Цели) ---------- */
+// v3.14: аватар — фото из Telegram по умолчанию, иначе м/ж на выбор
+function tgUser() {
+  try { return ((window.Telegram || {}).WebApp || {}).initDataUnsafe && Telegram.WebApp.initDataUnsafe.user || {}; }
+  catch (e) { return {}; }
+}
+function avatarHtml() {
+  var u = tgUser();
+  var mode = localStorage.getItem('maxfit_avatar') || (u.photo_url ? 'tg' : (localStorage.getItem('maxfit_gender') || 'm'));
+  if (mode === 'tg' && u.photo_url) return '<img class="avatar" src="' + esc(u.photo_url) + '" alt="фото">';
+  var g = localStorage.getItem('maxfit_gender') || 'm';
+  return '<div class="avatar av-emoji">' + (g === 'f' ? '🧍‍♀️' : '🧍‍♂️') + '</div>';
+}
+function vAthlete() {
   var d = S.data;
+  var u = tgUser();
+  var name = u.first_name ? esc(u.first_name) : 'Атлет';
   var venues = (d.venues || []).map(function (r) {
     return '<div class="cell"><span class="c-main">🏢 ' + esc(r[0]) + '</span>' +
       '<span class="c-val">' + esc(r[1] || '') + ' ' +
@@ -1200,10 +1296,27 @@ function vMore() {
       (r[4] ? '<div class="photo-grid" style="padding:0 16px 10px"><img src="' + esc(r[4]) + '" alt="фото"></div>' : '') +
       (r[5] ? '<div class="cap" style="padding:0 16px 10px">🔍 ' + esc(r[5]) + '</div>' : '');
   }).join('');
-  return '<div class="card"><div class="cell" onclick="uiProfile()" style="cursor:pointer">' +
-    '<span class="c-main"><b>Профиль</b><div class="cap">вес ' + esc(d.state.current_weight_kg || '—') + ' кг' +
-    (d.state.weight_as_of ? ' · на ' + dm(d.state.weight_as_of) : '') + '</div></span>' +
-    '<span class="chev">›</span></div></div>' +
+  var wlast = d.weight || [];
+  var wl = wlast.length ? wlast[wlast.length - 1] : null;
+  var param = function (t, v) {
+    return '<div class="cell"><span class="c-main">' + t + '</span><span class="c-val">' + v + '</span></div>';
+  };
+  return '<div class="card card-pad" style="text-align:center">' +
+    avatarHtml() +
+    '<div class="card-title" style="font-size:19px;margin-top:8px">' + name + '</div>' +
+    '<div class="cap">про атлета</div>' +
+    '<button class="btn secondary" style="margin-top:10px" onclick="uiAvatar()">Сменить фото</button>' +
+    '</div>' +
+    '<div class="section">Параметры</div>' +
+    '<div class="card">' +
+    param('Вес', (d.state.current_weight_kg ? esc(d.state.current_weight_kg) + ' кг' : '—') + (d.state.weight_as_of ? ' · на ' + dm(d.state.weight_as_of) : '')) +
+    param('Рост', d.state.height_cm ? esc(d.state.height_cm) + ' см' : '—') +
+    param('Талия', wl && wl[2] ? esc(wl[2]) + ' см' : '—') +
+    param('Возраст', d.state.age_years ? esc(d.state.age_years) : '—') +
+    '</div>' +
+    '<div class="card card-pad"><button class="btn secondary" onclick="uiProfile()">Править параметры</button></div>' +
+    '<div class="section">Цели</div>' +
+    vGoals() +
     '<div class="section">Залы и площадки</div>' +
     '<div class="card">' + venues + '</div>' +
     '<div class="card card-pad"><button class="btn secondary" onclick="uiVenue()">Добавить площадку</button></div>' +
@@ -1211,24 +1324,47 @@ function vMore() {
     '<div class="card">' + (gym || '<div class="empty"><div class="e-t">Фото ещё не добавляли</div></div>') + '</div>' +
     '<div class="card card-pad"><button class="btn secondary" onclick="uiGymPhoto()">📷 Прикрепить фото тренажёра</button>' +
     '<div class="cap" style="margin-top:8px">Фото уходит агенту (status=new) — он внесёт в каталог до следующей тренировки.</div></div>' +
-    '<div class="card card-pad"><div class="cap">MaxFit Box v3.5 (miniapp v3.5) · данные — твоя Google-книга · ' +
+    '<div class="card card-pad"><div class="cap">MaxFit Box v3.14 (miniapp v3.14) · данные — твоя Google-книга · ' +
     'PIN хранится на устройстве · <a href="#" class="link" onclick="resetPin();return false">сменить PIN</a>' +
     '<br>Отчёты и правки подхватываются вечерним циклом агента (22:00 MSK).</div></div>';
 }
+window.uiAvatar = function () {
+  haptic();
+  var u = tgUser();
+  sheet('<h3>Фото атлета</h3>' +
+    (u.photo_url ? '<button class="btn secondary" style="width:100%;margin:4px 0" onclick="setAvatar(\'tg\')">📸 Фото из Telegram</button>' : '') +
+    '<button class="btn secondary" style="width:100%;margin:4px 0" onclick="setAvatar(\'m\')">🧍‍♂️ Мужская фигурка</button>' +
+    '<button class="btn secondary" style="width:100%;margin:4px 0" onclick="setAvatar(\'f\')">🧍‍♀️ Женская фигурка</button>');
+};
+window.setAvatar = function (m) {
+  haptic();
+  localStorage.setItem('maxfit_avatar', m);
+  if (m === 'm' || m === 'f') localStorage.setItem('maxfit_gender', m);
+  closeSheet();
+  render();
+};
 window.uiProfile = function () {
-  sheet('<h3>Профиль</h3>' +
-    '<label>Вес, кг</label><input id="p_w" type="number" inputmode="decimal" step="0.1">' +
-    '<label>Талия, см</label><input id="p_wa" type="number" inputmode="decimal" step="0.5">' +
-    '<div style="display:flex;gap:10px"><div style="flex:1"><label>Возраст</label><input id="p_a" type="number" inputmode="numeric"></div>' +
-    '<div style="flex:1"><label>Рост, см</label><input id="p_h" type="number" inputmode="numeric"></div></div>' +
-    '<button class="btn primary" style="margin-top:12px" onclick="saveProfile()">Сохранить</button>');
+  haptic();
+  var d = S.data; // v3.14: поля предзаполнены текущими значениями — правь только то, что изменилось
+  var wl = (d.weight || []);
+  var last = wl.length ? wl[wl.length - 1] : null;
+  sheet('<h3>Про атлета</h3>' +
+    '<label>Вес, кг</label><input id="p_w" type="number" inputmode="decimal" step="0.1" value="' + esc(d.state.current_weight_kg || '') + '">' +
+    '<label>Талия, см</label><input id="p_wa" type="number" inputmode="decimal" step="0.5" value="' + esc(last && last[2] || '') + '">' +
+    '<div style="display:flex;gap:10px"><div style="flex:1"><label>Возраст</label><input id="p_a" type="number" inputmode="numeric" value="' + esc(d.state.age_years || '') + '"></div>' +
+    '<div style="flex:1"><label>Рост, см</label><input id="p_h" type="number" inputmode="numeric" value="' + esc(d.state.height_cm || '') + '"></div></div>' +
+    '<button class="btn primary" id="p_btn" style="margin-top:12px" onclick="saveProfile()">Сохранить</button>');
 };
 window.saveProfile = function () {
+  var btn = document.getElementById('p_btn');
+  if (btn) { btn.disabled = true; btn.textContent = 'Сохраняю…'; } // v3.14: живой отклик, никаких «затупило»
   api('write', { kind: 'profile', weight_kg: v('p_w'), waist_cm: v('p_wa'), age_years: v('p_a'), height_cm: v('p_h') },
     function (r) {
-      closeSheet();
-      if (r && r.ok) { say('✅ Профиль сохранён — агент увидит вечером'); loadAll(); }
-      else { say((r && r.reason) || 'не сохранилось', 1); }
+      if (r && r.ok) { closeSheet(); say('✅ Профиль сохранён — агент увидит вечером'); loadAll(); }
+      else {
+        if (btn) { btn.disabled = false; btn.textContent = 'Сохранить'; } // менюшка остаётся — данные не пропадут
+        say((r && r.reason) || 'не сохранилось', 1);
+      }
     });
 };
 window.uiVenue = function () {
