@@ -820,17 +820,30 @@ function dayDetail2Html(iso) {
         : 'Ни тренировки, ни еды не записано. Что ты там, бедолага, ничего не написал? 😢 Расскажи вечером — я закоммичу.') + '</div></div>';
     return h + '</div>';
   }
-  // v3.16: тренировка — та же раскладка «назначено ✓ / не сделано ✗ красным»,
-  // что и в Календаре: переиспользуем ядро dayDetailHtml (план, матчинг,
-  // 💬, кнопка «Отправить отчёт агенту за день») без обёртки
-  if (facts.length || wt) {
-    var core = dayDetailHtml(iso);
-    core = core.slice(core.indexOf('>') + 1);
-    core = core.slice(0, core.lastIndexOf('</div>'));
-    h += core;
+  // v3.17: Дневник — только ФАКТЫ: что делал и статус. Зелёная заливка =
+  // выполнено, красная = не выполнено (никаких крестиков), 💬 — заметка
+  if (facts.length) {
+    S.dayFacts = facts;
+    var doneN = facts.filter(function (r) { return factStatus2(r[4], r[5]) === '✓'; }).length;
+    h += '<div class="cap" style="margin:6px 0 3px">💪 Сделано: ' + doneN + ' из ' + facts.length +
+      (doneN < facts.length ? ' · красное — не выполнено' : '') + '</div>';
+    facts.forEach(function (r, i) {
+      var st = factStatus2(r[4], r[5]);
+      var note = [r[4], r[5]].filter(String).join(' · ');
+      h += '<div class="drow' + (st === '✓' ? ' done' : ' fail') + '"><span class="dn">' + esc(r[2]) + '</span>' +
+        '<span class="dv">' + (st === '✓' ? '✓' : '') +
+        (note && note !== 'выполнено' && note !== 'сделано' && note !== 'не выполнил' ?
+          ' <button class="btn small secondary" style="min-height:24px;padding:2px 8px;font-size:12px" onclick="exNoteAt(' + i + ')">💬</button>' : '') +
+        '</span></div>';
+    });
+    h += '<div style="padding:8px 0 6px">' +
+      '<textarea id="dayc' + iso + '" placeholder="Что ещё было в этот день: замены, самочувствие, что докупить"></textarea>' +
+      '<button class="btn primary" style="margin-top:8px;width:100%" onclick="dayReport(\'' + iso + '\')">Отправить дополнительные сведения за ' + dm(iso) + '</button></div>';
   } else {
     h += '<div class="cap" style="margin:6px 0 3px">💪 Тренировка</div>' +
-      '<div class="cap" style="padding:0 16px 8px">💪 Данных по тренировке нет: что делал? Отдых — тоже пишем, а то я додумываю за тебя.</div>';
+      '<div class="cap" style="padding:0 16px 8px">' + (wt
+        ? '💤 Была в плане, но записей нет. Что было на самом деле? Расскажи — я не гадаю 😅'
+        : '💪 Данных по тренировке нет: что делал? Отдых — тоже пишем, а то я додумываю за тебя.') + '</div>';
   }
   if (meals.length) {
     var kcal = 0, prot = 0;
@@ -875,6 +888,10 @@ function factStatus2(reps, weight) {
   return '✓';
 }
 // v3.13: менюшка с комментарием к упражнению
+window.exNoteAt = function (i) { // v3.17: 💬 к факту в Дневнике
+  var f = (S.dayFacts || [])[i] || [];
+  exNote(f[2], [f[4], f[5]].filter(String).join(' · '));
+};
 window.exNote = function (name, note) {
   haptic();
   sheet('<h3>💬 ' + esc(name) + '</h3>' +
@@ -905,12 +922,12 @@ function dayDetailHtml(iso) {
     var past = iso <= d.today && fact.length > 0; // v3.16: было фактов — несделанное видно красным ✗
     w.ex.forEach(function (e, i) {
       var hit = fact.filter(function (r, k) { return matched[k] === e.name; });
-      var st = hit.length ? factStatus2(hit[0][4], hit[0][5]) : (past ? '✗' : '—');
+      var st = hit.length ? factStatus2(hit[0][4], hit[0][5]) : (past ? '' : '—');
       var note = hit.length ? [hit[0][4], hit[0][5]].filter(String).join(' · ') : '';
       var cls = hit.length ? (st === '✗' ? ' fail' : ' done') : (past ? ' fail' : '');
       h += '<div class="drow' + cls + '"><span class="dn"><b>' + esc(e.name) + '</b>' +
         (e.spec ? '<span class="dv" style="display:block;text-align:left;margin-top:1px">' + esc(e.spec) + '</span>' : '') + '</span>' +
-        '<span class="dv">' + st +
+        '<span class="dv">' + (st === '✗' ? '' : st) +
         (note && note !== 'выполнено' && note !== 'сделано' ?
           ' <button class="btn small secondary" style="min-height:24px;padding:2px 8px;font-size:12px" onclick="exNote(\'' + esc(e.name).replace(/'/g, "\\'") + '\',\'' + esc(note).replace(/'/g, "\\'") + '\')">💬</button>' : '') +
         '</span></div>';
@@ -924,10 +941,10 @@ function dayDetailHtml(iso) {
           fhit = fact[fk]; matched[fk] = w.finish; break;
         }
       }
-      var fst2 = fhit ? factStatus2(fhit[4], fhit[5]) : (past ? '✗' : '—');
+      var fst2 = fhit ? factStatus2(fhit[4], fhit[5]) : (past ? '' : '—');
       var fnote2 = fhit ? [fhit[4], fhit[5]].filter(String).join(' · ') : '';
       h += '<div class="drow' + (fhit ? (fst2 === '✗' ? ' fail' : ' done') : (past ? ' fail' : '')) + '"><span class="dn"><b>Финиш: ' + esc(w.finish) + '</b></span>' +
-        '<span class="dv">' + fst2 +
+        '<span class="dv">' + (fst2 === '✗' ? '' : fst2) +
         (fnote2 && fnote2 !== 'выполнено' && fnote2 !== 'сделано' ?
           ' <button class="btn small secondary" style="min-height:24px;padding:2px 8px;font-size:12px" onclick="exNote(\'Финиш\',\'' + esc(fnote2).replace(/'/g, "\\'") + '\')">💬</button>' : '') +
         '</span></div>';
@@ -939,7 +956,7 @@ function dayDetailHtml(iso) {
       var note = [r[4], r[5]].filter(String).join(' · ');
       var st = factStatus2(r[4], r[5]);
       h += '<div class="drow' + (st === '✗' ? ' fail' : ' done') + '"><span class="dn">' + esc(r[2] || '') + '</span>' +
-        '<span class="dv">' + st +
+        '<span class="dv">' + (st === '✗' ? '' : st) +
         (note && note !== 'выполнено' && note !== 'сделано' ?
           ' <button class="btn small secondary" style="min-height:24px;padding:2px 8px;font-size:12px" onclick="exNote(\'' + esc(r[2] || '').replace(/'/g, "\\'") + '\',\'' + esc(note).replace(/'/g, "\\'") + '\')">💬</button>' : '') +
         '</span></div>';
