@@ -820,23 +820,17 @@ function dayDetail2Html(iso) {
         : 'Ни тренировки, ни еды не записано. Что ты там, бедолага, ничего не написал? 😢 Расскажи вечером — я закоммичу.') + '</div></div>';
     return h + '</div>';
   }
-  if (facts.length) {
-    var doneN = facts.filter(function (r) { return factStatus2(r[4], r[5]) === '✓'; }).length;
-    h += '<div class="cap" style="margin:6px 0 3px">💪 Сделано ' + doneN + ' записей</div>';
-    facts.forEach(function (r) {
-      var st = factStatus2(r[4], r[5]);
-      var note = [r[4], r[5]].filter(String).join(' · ');
-      h += '<div class="drow' + (st === '✗' ? ' fail' : ' done') + '"><span class="dn">' + esc(r[2]) + '</span>' +
-        '<span class="dv">' + st +
-        (note && note !== 'выполнено' && note !== 'сделано' ?
-          ' <button class="btn small secondary" style="min-height:24px;padding:2px 8px;font-size:12px" onclick="exNote(\'' + esc(r[2]).replace(/'/g, "\\'") + '\',\'' + esc(note).replace(/'/g, "\\'") + '\')">💬</button>' : '') +
-        '</span></div>';
-    });
+  // v3.16: тренировка — та же раскладка «назначено ✓ / не сделано ✗ красным»,
+  // что и в Календаре: переиспользуем ядро dayDetailHtml (план, матчинг,
+  // 💬, кнопка «Отправить отчёт агенту за день») без обёртки
+  if (facts.length || wt) {
+    var core = dayDetailHtml(iso);
+    core = core.slice(core.indexOf('>') + 1);
+    core = core.slice(0, core.lastIndexOf('</div>'));
+    h += core;
   } else {
     h += '<div class="cap" style="margin:6px 0 3px">💪 Тренировка</div>' +
-      '<div class="cap" style="padding:0 16px 8px">' + (wt
-        ? '💤 Была в плане, но записей нет. Что было на самом деле? Расскажи — я не гадаю 😅'
-        : '💪 Данных по тренировке нет: что делал? Отдых — тоже пишем, а то я додумываю за тебя.') + '</div>';
+      '<div class="cap" style="padding:0 16px 8px">💪 Данных по тренировке нет: что делал? Отдых — тоже пишем, а то я додумываю за тебя.</div>';
   }
   if (meals.length) {
     var kcal = 0, prot = 0;
@@ -908,11 +902,12 @@ function dayDetailHtml(iso) {
     });
     h += '<div class="cap" style="margin:8px 0 2px">📌 Упражнения:</div>';
     h += '<div style="margin:0 0 4px">';
+    var past = iso <= d.today && fact.length > 0; // v3.16: было фактов — несделанное видно красным ✗
     w.ex.forEach(function (e, i) {
       var hit = fact.filter(function (r, k) { return matched[k] === e.name; });
-      var st = hit.length ? factStatus2(hit[0][4], hit[0][5]) : '—';
+      var st = hit.length ? factStatus2(hit[0][4], hit[0][5]) : (past ? '✗' : '—');
       var note = hit.length ? [hit[0][4], hit[0][5]].filter(String).join(' · ') : '';
-      var cls = hit.length ? (st === '✗' ? ' fail' : ' done') : '';
+      var cls = hit.length ? (st === '✗' ? ' fail' : ' done') : (past ? ' fail' : '');
       h += '<div class="drow' + cls + '"><span class="dn"><b>' + esc(e.name) + '</b>' +
         (e.spec ? '<span class="dv" style="display:block;text-align:left;margin-top:1px">' + esc(e.spec) + '</span>' : '') + '</span>' +
         '<span class="dv">' + st +
@@ -929,9 +924,9 @@ function dayDetailHtml(iso) {
           fhit = fact[fk]; matched[fk] = w.finish; break;
         }
       }
-      var fst2 = fhit ? factStatus2(fhit[4], fhit[5]) : '—';
+      var fst2 = fhit ? factStatus2(fhit[4], fhit[5]) : (past ? '✗' : '—');
       var fnote2 = fhit ? [fhit[4], fhit[5]].filter(String).join(' · ') : '';
-      h += '<div class="drow' + (fhit ? (fst2 === '✗' ? ' fail' : ' done') : '') + '"><span class="dn"><b>Финиш: ' + esc(w.finish) + '</b></span>' +
+      h += '<div class="drow' + (fhit ? (fst2 === '✗' ? ' fail' : ' done') : (past ? ' fail' : '')) + '"><span class="dn"><b>Финиш: ' + esc(w.finish) + '</b></span>' +
         '<span class="dv">' + fst2 +
         (fnote2 && fnote2 !== 'выполнено' && fnote2 !== 'сделано' ?
           ' <button class="btn small secondary" style="min-height:24px;padding:2px 8px;font-size:12px" onclick="exNote(\'Финиш\',\'' + esc(fnote2).replace(/'/g, "\\'") + '\')">💬</button>' : '') +
@@ -1065,6 +1060,39 @@ function vFood() {
     '<div class="card">' + histRows + '</div>' +
     '<div class="cap" style="padding:0 16px 8px">Прошлые дни — во вкладке «Дневник»: тапни по дню.</div>';
 }
+window.uiMealRate = function (iso, meal) { // v3.16: отзыв по блюду плана
+  var d = S.data;
+  var row = (d.mealPlan || []).filter(function (r) {
+    return String(r[0]) === iso && String(r[1]) === meal;
+  })[0];
+  S.mrate = '';
+  sheet('<h3>Отзыв по блюду</h3>' +
+    '<div class="cap" style="margin:0 0 10px">' + esc(row ? row[2] : '') + ' · ' + dm(iso) + '</div>' +
+    '<div style="display:flex;gap:10px;margin:8px 0">' +
+    '<button class="btn secondary" id="mr_up" onclick="mrateSet(\'up\')">👍 Понравилось</button>' +
+    '<button class="btn secondary" id="mr_dn" onclick="mrateSet(\'down\')">👎 Не зашло</button></div>' +
+    '<label>Комментарий (необязательно)</label>' +
+    '<textarea id="mr_fb" placeholder="что понравилось / что поправить">' + esc(row ? String(row[6] || '') : '') + '</textarea>' +
+    '<button class="btn primary" style="margin-top:10px" onclick="saveMealRate(\'' + iso + '\',\'' + meal + '\')">Записать отзыв</button>');
+  if (row && String(rating_(row)) === '👍') mrateSet('up');
+  if (row && String(rating_(row)) === '👎') mrateSet('down');
+};
+window.rating_ = function (row) { return String(row[5] || ''); };
+window.mrateSet = function (v) {
+  S.mrate = v;
+  haptic();
+  var up = document.getElementById('mr_up'), dn = document.getElementById('mr_dn');
+  if (up) up.classList.toggle('on', v === 'up');
+  if (dn) dn.classList.toggle('on', v === 'down');
+};
+window.saveMealRate = function (iso, meal) {
+  var fb = (document.getElementById('mr_fb') || {}).value || '';
+  if (!S.mrate && !fb.trim()) { say('Отметь 👍/👎 или напиши комментарий', 1); return; }
+  api('write', { kind: 'meal_rate', date: iso, meal: meal, rating: S.mrate, feedback: fb.trim() }, function (r) {
+    if (r && r.ok) { closeSheet(); say('✅ Отзыв записан — агент учтёт в следующем плане'); loadAll(); }
+    else { say((r && r.reason) || 'не отправилось', 1); }
+  });
+};
 window.uiMeal = function () {
   sheet('<h3>Приём пищи</h3>' +
     '<label>Что съел (простым языком)</label><input id="m_d" placeholder="творог 200 г, кофе">' +
@@ -1122,9 +1150,14 @@ function mealPlanHtml(d, iso, label) {
   rows.forEach(function (r) {
     var k = String(r[1] || '');
     var check = String(r[4] || '');
+    var rating = String(r[5] || ''); // v3.16: 👍/👎
+    var fb = String(r[6] || '');     // отзыв по блюду
     mrows[k] = '<div class="cell"><span class="c-main">🍽️ ' + names[k] +
-      (check ? ' <span class="chip ok">продукты есть</span>' : '') + '</span>' +
-      '<span class="c-val">' + esc(r[2] || '') + '</span></div>';
+      (check ? ' <span class="chip ok">продукты есть</span>' : '') +
+      (rating ? ' <span class="chip' + (rating === '👍' ? ' ok' : '') + '">' + rating + '</span>' : '') + '</span>' +
+      '<span class="c-val">' + esc(r[2] || '') + '</span>' +
+      (fb ? '<span class="c-val" style="text-align:left;color:var(--hint);font-size:12px">💬 ' + esc(fb) + '</span>' : '') +
+      '<span class="c-val"><button class="btn small secondary" style="min-height:26px" onclick="uiMealRate(\'' + iso + '\',\'' + k + '\')">👍👎 отзыв</button></span></div>';
   });
   var inner = ['breakfast', 'lunch', 'dinner'].filter(function (k) { return mrows[k]; }).map(function (k) { return mrows[k]; }).join('');
   if (!inner) return '';
