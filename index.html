@@ -145,6 +145,30 @@
   .chip.now { background: var(--secondary-fill); color: var(--link); }
   .chip.miss { background: rgba(229,57,53,.12); color: var(--danger); }
 
+  /* v3.21: плашка-прогресс дня — заливка зелёным слева-направо по % выполнения;
+   * буквы над зелёным — белые, над незалитым — серые (gradient + background-clip:text) */
+  .pchip { position: relative; display: inline-block; overflow: hidden;
+    border-radius: var(--r-chip); border: 1px solid rgba(49,209,88,.5);
+    background: var(--card); white-space: nowrap; }
+  .pchip i { position: absolute; top: 0; left: 0; bottom: 0; background: var(--ok); }
+  .pchip b { position: relative; display: block; padding: 3px 8px;
+    font-size: 12px; font-weight: 600;
+    background-image: linear-gradient(90deg, #fff var(--p, 0%), var(--hint) var(--p, 0%));
+    -webkit-background-clip: text; background-clip: text; color: transparent; }
+  @supports not ((-webkit-background-clip: text) or (background-clip: text)) {
+    .pchip b { color: var(--hint); background-image: none; } /* старый WebView — просто серые буквы */
+  }
+
+  /* v3.21: чек-лист покупок — чекбокс фикс. размера, текст переносится
+   * (было: чекбокс распирал строку на всю ширину, текст уезжал вправо) */
+  .buy-row { display: flex; align-items: flex-start; gap: 10px;
+    padding: 8px 10px; margin: 0 0 4px; border-radius: 8px;
+    background: var(--tertiary); cursor: pointer; }
+  .buy-row input[type=checkbox] { width: 20px; height: 20px; margin: 1px 0 0;
+    flex: 0 0 auto; accent-color: var(--ok); }
+  .buy-row span { flex: 1; min-width: 0; word-break: break-word;
+    font-size: 15px; line-height: 20px; }
+
   /* v3.20: сегмент-переключатель Сегодня/Завтра в Питании */
   .seg { display: flex; gap: 6px; padding: 4px; margin: 0 0 12px;
     background: var(--tertiary); border-radius: var(--r-btn); }
@@ -205,8 +229,9 @@
   .day-detail .drow.fail .dv { color: #c0392b; font-weight: 600; }
   .day-detail .drow .dn { flex: 1; color: var(--text); }
   .day-detail .drow .dv { color: var(--hint); font-variant-numeric: tabular-nums; text-align: right; }
-  .cal .d.w { background: var(--ok); color: #fff; box-shadow: none; }   /* залито зелёным */
-  .cal .d.o { background: var(--tertiary); box-shadow: inset 0 0 0 2px var(--ok); } /* контур зелёный */
+  .cal .d.w { background: var(--ok); color: #fff; box-shadow: none; }   /* залито зелёным — буквы белые */
+  .cal .d.o { background: var(--tertiary); box-shadow: inset 0 0 0 2px var(--ok);
+    color: var(--hint); } /* v3.21: частичный день — буквы серые (не чёрные) */
   .cal .d.g { background: var(--tertiary); box-shadow: inset 0 0 0 2px var(--hint); }
 .d.x { background: rgba(229,57,53,.22); box-shadow: inset 0 0 0 2px var(--danger); } /* активности не было */
   .cal .d.y { background: var(--tertiary); box-shadow: inset 0 0 0 2px #e5b800; } /* лёгкий перебор */
@@ -320,6 +345,14 @@
  * TelegramUI 2.1.13: тема читается из Telegram themeParams (не хардкод),
  * 8-сетка, тач ≥44px, табы внизу, Peak-End («Тренировка закрыта»),
  * empty-стейты с CTA, крупные числа — tabular-nums.
+ * v3.21 (24.12, правки владельца): плашка «сделано/частично» — заливка
+ * слева-направо по % (раньше снизу-вверх), буквы над зелёным белые,
+ * над незалитым серые; сетка 6 недель — частичные дни тоже слева-направо
+ * и буквы серые; чек-лист покупок — чекбокс 20px, текст переносится
+ * (не распирает страницу на iPhone); комментарий упражнения больше
+ * не пропадает при нажатии «Выполнено/Не выполнил» (saveMarks читает
+ * DOM-поля до persist); тексты меню — горизонт D+2 (план на завтра
+ * готов к вечеру позавчера, целый день на покупки).
  * v3.6: форма отчёта на «Сегодня»; легенда Прогресса убрана;
  * «сегодня/завтра» — по локальной дате; name/spec не сливаются.
  * v3.5: вход без PIN; экран загрузки с Максом; назначенные
@@ -726,6 +759,16 @@ window.tog = function (i) { haptic(); var el = document.getElementById('ex' + i)
 // v3.11: отметки и комментарии — в localStorage, переживают перезапуск WebView
 function saveMarks() {
   if (!S.data) return;
+  // v3.21: заметки упражнений вычитываем из ДОМ-полей до persist — раньше
+  // render() по кнопке «Выполнено/Не выполнил» перерисовывал textarea пустым,
+  // и комментарий пропадал (жалоба владельца 24.12)
+  try {
+    var wt = parseWorkout(S.data.todayText || S.data.tomorrowText);
+    if (wt && wt.ex) wt.ex.forEach(function (e, i) {
+      var ta = document.getElementById('exc' + i);
+      if (ta) { S.ex[i] = S.ex[i] || {}; S.ex[i].note = ta.value; }
+    });
+  } catch (err) {}
   var marks = { ex: S.ex, note: (document.getElementById('todayc') || {}).value || '' };
   try { localStorage.setItem('maxfit_marks_' + todayISO(), JSON.stringify(marks)); } catch (e) {}
 }
@@ -1111,17 +1154,17 @@ function vWeek() {
     var chip;
     var open = S.openDay === r[1];
     if (r[4] === 'done' || r[4] === 'partial') {
-      // v3.20: плашка по статусу плана: done = «сделано» (полная зелёная заливка),
-      // partial = «частично NN%» (заливка пропорционально выполненным упражнениям)
+      // v3.21: плашка-прогресс (владелец): заливка зелёным слева-направо по %
+      // выполнения; буквы над зелёным — белые, над незалитым — серые (.pchip в CSS).
+      // «сделано» = 100%; «частично NN%» = заливка на NN% ширины плашки.
       var hasFacts = ((d.history && d.history[r[1]]) || []).some(function (x) { return String(x[2] || '').trim(); });
       var full19 = r[4] === 'done';
       var p19 = 0;
       if (!full19) p19 = Math.round(100 * Math.min(1, Math.max(0, dayFraction_(r[1]))));
       var label19 = full19 ? 'сделано' : 'частично' + (hasFacts && p19 > 0 ? ' ' + p19 + '%' : '');
-      chip = '<span class="chip" style="background:linear-gradient(to top,rgba(49,209,88,.55) '
-        + (full19 ? 100 : p19) + '%,rgba(49,209,88,.10) ' + (full19 ? 100 : p19) + '%);color:'
-        + (full19 || p19 >= 50 ? 'var(--ok)' : 'var(--danger)')
-        + ';border:1px solid rgba(49,209,88,.45)">' + label19 + '</span>';
+      var w19 = full19 ? 100 : p19;
+      chip = '<span class="pchip" style="--p:' + w19 + '%"><i style="width:' + w19 + '%"></i>' +
+        '<b>' + label19 + '</b></span>';
     }
     else if (isToday) chip = '<span class="chip now">сейчас</span>';
     else if (r[4] === 'no_data' || r[4] === 'skipped') chip = '<span class="chip miss">пропуск</span>';
@@ -1339,10 +1382,10 @@ function mealDayHtml(d, iso, label, rows, hasToday, hasTmrw) {
   if (!rows.length) {
     if (label === 'завтра' && !hasTmrw) {
       return '<div class="empty"><div class="e-t">На завтра меню пока нет</div>' +
-        '<div class="cap">Агент сформирует вечером — загляни после 22:00, как всегда.</div></div>';
+        '<div class="cap">Меню на завтра готовится заранее — к вечеру позавчерашнего дня, чтобы был целый день на покупки. Если пусто — напиши боту, агент добьёт план.</div></div>';
     }
     return '<div class="empty"><div class="e-t">Меню на ' + label + ' пока нет</div>' +
-      '<div class="cap">Агент составляет план вечером — если пусто, напиши боту.</div></div>';
+      '<div class="cap">Агент составляет план заранее — если пусто, напиши боту.</div></div>';
   }
   var names = { breakfast: 'Завтрак', lunch: 'Обед', dinner: 'Ужин', soup: 'Суп на неделю' };
   var order = ['breakfast', 'lunch', 'dinner', 'soup'];
@@ -1398,8 +1441,9 @@ function mealCardHtml(d, iso, mealKey, r, mealName, singleList) {
     (plist.length ?
       '<div class="cap" style="margin:8px 0 6px">🛒 Что купить' + (singleList ? ' на день:' : ' для этого блюда:') + '</div>' +
       plist.map(function (it, i) {
-        return '<div class="meal-row"><label style="display:flex;align-items:center;gap:8px;margin:0;flex:1">' +
-          '<input type="checkbox" onchange="mealCheck(\'' + iso + '\',' + i + ',this.checked)"> <span>' + esc(it) + '</span></label></div>';
+        // v3.21: .buy-row — чекбокс 20px + переносящийся текст (мобильная вёрстка)
+        return '<label class="buy-row"><input type="checkbox" onchange="mealCheck(\'' + iso + '\',' + i + ',this.checked)">' +
+          '<span>' + esc(it) + '</span></label>';
       }).join('') : '') +
     (fb ? '<div class="cap" style="margin:8px 0 0">💬 ' + esc(fb) + '</div>' : '') +
     '<div class="btnrow" style="margin-top:10px">' +
@@ -1468,7 +1512,8 @@ function vProgress() {
       else if (frac > 0.001) {
         var p = Math.round(100 * frac);
         cls += ' o';
-        stl = ' style="background:linear-gradient(to top,rgba(45,164,78,.85) ' + p + '%,transparent ' + p + '%)"';
+        // v3.21: заливка слева-направо (как плашка), буквы — серые (.cal .d.o)
+        stl = ' style="background:linear-gradient(to right,rgba(45,164,78,.85) ' + p + '%,transparent ' + p + '%)"';
       } else cls += (iso < d.today ? ' x' : ' g'); // v3.19: пропуск — красным (сегодня — нейтрально)
     }
     else if (food[iso] && iso <= d.today) { // день прошёл: питание важнее статуса плана
