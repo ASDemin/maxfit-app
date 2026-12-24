@@ -178,7 +178,8 @@
   .day-detail .drow .dv { color: var(--hint); font-variant-numeric: tabular-nums; text-align: right; }
   .cal .d.w { background: var(--ok); color: #fff; box-shadow: none; }   /* залито зелёным */
   .cal .d.o { background: var(--tertiary); box-shadow: inset 0 0 0 2px var(--ok); } /* контур зелёный */
-  .cal .d.g { background: var(--tertiary); box-shadow: inset 0 0 0 2px var(--hint); } /* активности не было */
+  .cal .d.g { background: var(--tertiary); box-shadow: inset 0 0 0 2px var(--hint); }
+.d.x { background: rgba(229,57,53,.22); box-shadow: inset 0 0 0 2px var(--danger); } /* активности не было */
   .cal .d.y { background: var(--tertiary); box-shadow: inset 0 0 0 2px #e5b800; } /* лёгкий перебор */
   .cal .d.r { background: rgba(229,57,53,.85); color: #fff; }   /* сильный перебор/пропуск */
   .cal .d.m { background: rgba(229,57,53,.85); color: #fff; }   /* пропущенный день */
@@ -812,6 +813,16 @@ function dayDetail2Html(iso) {
     '<div class="cell"><span class="c-main"><b>' + wd(iso) + ' · ' + dm(iso) + '</b>' +
     (iso === d.today ? ' · сегодня' : '') + '</span>' +
     '<span class="c-val"><button class="chip" style="border:none" onclick="openDay2(\'' + iso + '\')">закрыть</button></span></div>';
+  var pr19 = (d.plan || []).filter(function (p) { return p[1] === iso; })[0];
+  if (pr19) { // v3.19: статус тренировки дня — выполнена или нет
+    var st19 = pr19[4], stCls19 = '';
+    if (st19 === 'done') { st19 = 'выполнено'; stCls19 = ' style="color:var(--ok)"'; }
+    else if (st19 === 'partial') { st19 = 'частично'; stCls19 = ' style="color:var(--ok)"'; }
+    else if (iso < d.today) { st19 = 'не выполнено'; stCls19 = ' style="color:var(--danger)"'; }
+    else st19 = 'предстоит';
+    h += '<div class="cap" style="margin:2px 0 4px">📋 Тренировка: ' + esc(pr19[3] || '') +
+      ' · <b' + stCls19 + '>' + st19 + '</b></div>';
+  }
   if (!facts.length && !meals.length && !wt) {
     h += '<div class="empty"><div class="big-em">🦥</div>' +
       '<div class="e-t">' + (iso > d.today ? 'День впереди' : 'Никаких данных нет') + '</div>' +
@@ -840,10 +851,16 @@ function dayDetail2Html(iso) {
       '<textarea id="dayc' + iso + '" placeholder="Что ещё было в этот день: замены, самочувствие, что докупить"></textarea>' +
       '<button class="btn primary" style="margin-top:8px;width:100%" onclick="dayReport(\'' + iso + '\')">Отправить дополнительные сведения за ' + dm(iso) + '</button></div>';
   } else {
+    var skip19 = wt && iso <= d.today && pr19 && (pr19[4] === 'no_data' || pr19[4] === 'skipped');
     h += '<div class="cap" style="margin:6px 0 3px">💪 Тренировка</div>' +
-      '<div class="cap" style="padding:0 16px 8px">' + (wt
+      '<div class="cap" style="padding:0 16px 8px' + (skip19 ? ';color:var(--danger)' : '') + '">' + (skip19
+        ? '❌ Не выполнено — тренировка пропущена. Если что-то всё же делал — напиши ниже, я закоммичу.'
+        : (wt
         ? '💤 Была в плане, но записей нет. Что было на самом деле? Расскажи — я не гадаю 😅'
-        : '💪 Данных по тренировке нет: что делал? Отдых — тоже пишем, а то я додумываю за тебя.') + '</div>';
+        : '💪 Данных по тренировке нет: что делал? Отдых — тоже пишем, а то я додумываю за тебя.')) + '</div>' +
+      '<div style="padding:8px 0 6px">' +
+      '<textarea id="dayc' + iso + '" placeholder="Что ещё было в этот день: замены, самочувствие, что докупить"></textarea>' +
+      '<button class="btn primary" style="margin-top:8px;width:100%" onclick="dayReport(\'' + iso + '\')">Отправить дополнительные сведения за ' + dm(iso) + '</button></div>';
   }
   if (meals.length) {
     var kcal = 0, prot = 0;
@@ -919,7 +936,7 @@ function dayDetailHtml(iso) {
     });
     h += '<div class="cap" style="margin:8px 0 2px">📌 Упражнения:</div>';
     h += '<div style="margin:0 0 4px">';
-    var past = iso <= d.today && fact.length > 0; // v3.16: было фактов — несделанное видно красным ✗
+    var past = iso < d.today; // v3.19: прошедший день без фактов — строки красные (сегодня не красним)
     w.ex.forEach(function (e, i) {
       var hit = fact.filter(function (r, k) { return matched[k] === e.name; });
       var st = hit.length ? factStatus2(hit[0][4], hit[0][5]) : (past ? '' : '—');
@@ -1019,7 +1036,14 @@ function vWeek() {
     var isToday = r[1] === d.today && r[1] === todayISO(); // страховка: старый сервер мог отдать завтрашний today
     var chip;
     var open = S.openDay === r[1];
-    if (r[4] === 'done' || r[4] === 'partial') chip = '<span class="chip ok">сделано</span>';
+    if (r[4] === 'done' || r[4] === 'partial') { // v3.19: заливка плашки пропорционально выполненным
+      var p19 = Math.round(100 * Math.min(1, Math.max(0, dayFraction_(r[1]))));
+      chip = '<span class="chip" style="background:linear-gradient(to top,rgba(49,209,88,.55) '
+        + p19 + '%,rgba(49,209,88,.10) ' + p19 + '%);color:'
+        + (p19 >= 50 ? 'var(--ok)' : 'var(--danger)')
+        + ';border:1px solid rgba(49,209,88,.45)">сделано'
+        + (p19 > 0 && p19 < 100 ? ' ' + p19 + '%' : '') + '</span>';
+    }
     else if (isToday) chip = '<span class="chip now">сейчас</span>';
     else if (r[4] === 'no_data' || r[4] === 'skipped') chip = '<span class="chip miss">пропуск</span>';
     else if (r[1] < d.today) chip = '<span class="chip miss">не отмечен</span>';
@@ -1160,7 +1184,8 @@ function strTime_(t) {
   return v;
 }
 function mealPlanHtml(d, iso, label) {
-  var rows = (d.mealPlan || []).filter(function (r) { return String(r[0]) === iso; });
+  var mp19 = Array.isArray(d.mealPlan) ? d.mealPlan : []; // v3.19: старый .gs без meal_plan
+  var rows = mp19.filter(function (r) { return String(r[0]) === iso; });
   if (!rows.length) return '';
   var mrows = { 'breakfast': '', 'lunch': '', 'dinner': '' };
   var names = { breakfast: 'Завтрак', lunch: 'Обед', dinner: 'Ужин' };
@@ -1181,7 +1206,7 @@ function mealPlanHtml(d, iso, label) {
   // чек-лист продуктов (только завтра)
   var prods = '';
   if (label === 'завтра') {
-    var plist = (d.mealPlan || []).filter(function (r) { return String(r[0]) === iso && String(r[3] || '').trim(); });
+    var plist = mp19.filter(function (r) { return String(r[0]) === iso && String(r[3] || '').trim(); });
     if (plist.length) {
       var items = String(plist[0][3] || '').split(/\n|;/).map(function (x) { return x.trim(); }).filter(Boolean);
       prods = '<div class="cap" style="margin:4px 0 2px">🛒 Что купить к завтрашнему дню:</div>';
@@ -1256,7 +1281,7 @@ function vProgress() {
         var p = Math.round(100 * frac);
         cls += ' o';
         stl = ' style="background:linear-gradient(to top,rgba(45,164,78,.85) ' + p + '%,transparent ' + p + '%)"';
-      } else cls += ' g';
+      } else cls += (iso < d.today ? ' x' : ' g'); // v3.19: пропуск — красным (сегодня — нейтрально)
     }
     else if (food[iso] && iso <= d.today) { // день прошёл: питание важнее статуса плана
       var over = kcalT ? food[iso].kcal - kcalT : 0;
