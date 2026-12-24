@@ -1,4 +1,5 @@
 {
+  "client_id": "https://asdemin.github.io/maxfit-app/mcp/client-id.json",
   "client_name": "MaxFit Agent",
   "client_uri": "https://asdemin.github.io/maxfit-app/",
   "redirect_uris": [
