@@ -145,6 +145,35 @@
   .chip.now { background: var(--secondary-fill); color: var(--link); }
   .chip.miss { background: rgba(229,57,53,.12); color: var(--danger); }
 
+  /* v3.20: сегмент-переключатель Сегодня/Завтра в Питании */
+  .seg { display: flex; gap: 6px; padding: 4px; margin: 0 0 12px;
+    background: var(--tertiary); border-radius: var(--r-btn); }
+  .seg button { flex: 1; min-height: 40px; border: none; border-radius: 9px;
+    background: none; color: var(--hint); font-family: var(--font);
+    font-size: 15px; font-weight: 600; cursor: pointer; }
+  .seg button.on { background: var(--card); color: var(--text); }
+
+  /* v3.20: блюдо плана — раскрывающаяся карточка */
+  .meal { border-top: 1px solid var(--divider); }
+  .meal-head { display: flex; align-items: center; gap: 10px; padding: 12px 16px;
+    cursor: pointer; min-height: 56px; }
+  .meal-thumb { width: 44px; height: 44px; border-radius: 10px; flex: 0 0 auto;
+    background: var(--tertiary); display: flex; align-items: center;
+    justify-content: center; font-size: 24px; overflow: hidden; }
+  .meal-thumb img { width: 100%; height: 100%; object-fit: cover; }
+  .meal-title { flex: 1; min-width: 0; font-size: 16px; line-height: 20px;
+    font-weight: 600; }
+  .meal-sub { font-size: 13px; color: var(--hint); margin-top: 2px; }
+  .meal-body { display: none; padding: 2px 16px 14px; }
+  .meal.open .meal-body { display: block; }
+  .meal.open .chev { transform: rotate(180deg); }
+  .meal-row { display: flex; gap: 8px; padding: 5px 8px; margin: 0 -8px;
+    border-radius: 8px; font-size: 14px; align-items: baseline;
+    background: var(--tertiary); margin-bottom: 4px; }
+  .meal-row .mn { flex: 1; color: var(--text); }
+  .meal-row .mv { color: var(--hint); font-size: 13px; white-space: nowrap; }
+  .rate-btn { min-height: 38px; }
+
   /* прогресс-кольцо и бары */
   .ring { width: 64px; height: 64px; border-radius: 50%;
     background: conic-gradient(var(--ok) calc(var(--p) * 1%), var(--tertiary) 0);
@@ -814,16 +843,36 @@ function dayDetail2Html(iso) {
     (iso === d.today ? ' · сегодня' : '') + '</span>' +
     '<span class="c-val"><button class="chip" style="border:none" onclick="openDay2(\'' + iso + '\')">закрыть</button></span></div>';
   var pr19 = (d.plan || []).filter(function (p) { return p[1] === iso; })[0];
-  if (pr19) { // v3.19: статус тренировки дня — выполнена или нет
+  if (pr19) { // v3.20: строка тренировки кликабельна — разворачивает историю как в Календаре
     var st19 = pr19[4], stCls19 = '';
     if (st19 === 'done') { st19 = 'выполнено'; stCls19 = ' style="color:var(--ok)"'; }
     else if (st19 === 'partial') { st19 = 'частично'; stCls19 = ' style="color:var(--ok)"'; }
     else if (iso < d.today) { st19 = 'не выполнено'; stCls19 = ' style="color:var(--danger)"'; }
     else st19 = 'предстоит';
-    h += '<div class="cap" style="margin:2px 0 4px">📋 Тренировка: ' + esc(pr19[3] || '') +
-      ' · <b' + stCls19 + '>' + st19 + '</b></div>';
+    var open20 = S.openW === iso;
+    h += '<div class="cell" style="cursor:pointer;border-top:none" onclick="openW(\'' + iso + '\')">' +
+      '<span class="c-main">📋 Тренировка: ' + esc(pr19[3] || '') + ' · <b' + stCls19 + '>' + st19 + '</b></span>' +
+      '<span class="c-val"><span class="chev" style="display:inline;font-size:12px">' + (open20 ? '▾' : '▸') + '</span></span></div>';
+    if (openWCheck_(iso)) h += dayDetailHtml(iso); // v3.20: история дня — ядро Календаря
   }
-  if (!facts.length && !meals.length && !wt) {
+  // v3.20: страховка старого .gs — в history за день есть записи, но все без
+  // имён (workouts читался с 3 колонками): показываем подсказку, а не
+  // «бедолага, ничего не написал»
+  var rawFacts = ((d.history && d.history[iso]) || []);
+  if (!facts.length && rawFacts.length && !wt) {
+    h += '<div class="cap" style="margin:6px 0 3px">💪 Тренировка</div>' +
+      '<div class="cap" style="padding:0 16px 8px;color:#e5a50a">⚠ Тренировка была (' + rawFacts.length +
+      ' записей), но без деталей. Обнови Apps Script до maxfit-miniapp-v3.20.gs — и история по упражнениям появится.</div>' +
+      '<div style="padding:8px 0 6px">' +
+      '<textarea id="dayc' + iso + '" placeholder="Что ещё было в этот день: замены, самочувствие, что докупить"></textarea>' +
+      '<button class="btn primary" style="margin-top:8px;width:100%" onclick="dayReport(\'' + iso + '\')">Отправить дополнительные сведения за ' + dm(iso) + '</button></div>';
+  } else if (!facts.length && rawFacts.length && wt) {
+    h += '<div class="cap" style="margin:6px 0 3px;color:#e5a50a">⚠ Записи дня без деталей (' + rawFacts.length +
+      ' шт.) — обнови Apps Script до v3.20, увидишь состав по упражнениям.</div>' +
+      '<div style="padding:4px 0 6px">' +
+      '<textarea id="dayc' + iso + '" placeholder="Что ещё было в этот день: замены, самочувствие, что докупить"></textarea>' +
+      '<button class="btn primary" style="margin-top:8px;width:100%" onclick="dayReport(\'' + iso + '\')">Отправить дополнительные сведения за ' + dm(iso) + '</button></div>';
+  } else if (!facts.length && !meals.length && !wt) {
     h += '<div class="empty"><div class="big-em">🦥</div>' +
       '<div class="e-t">' + (iso > d.today ? 'День впереди' : 'Никаких данных нет') + '</div>' +
       '<div class="cap">' + (iso > d.today
@@ -833,7 +882,9 @@ function dayDetail2Html(iso) {
   }
   // v3.17: Дневник — только ФАКТЫ: что делал и статус. Зелёная заливка =
   // выполнено, красная = не выполнено (никаких крестиков), 💬 — заметка
-  if (facts.length) {
+  // v3.20: при развороте тренировки (openW) блок фактов не дублируется —
+  // сама история (назначено ✓/красным + сверх плана) внутри dayDetailHtml
+  if (facts.length && !openWCheck_(iso)) {
     S.dayFacts = facts;
     var doneN = facts.filter(function (r) { return factStatus2(r[4], r[5]) === '✓'; }).length;
     h += '<div class="cap" style="margin:6px 0 3px">💪 Сделано: ' + doneN + ' из ' + facts.length +
@@ -850,7 +901,7 @@ function dayDetail2Html(iso) {
     h += '<div style="padding:8px 0 6px">' +
       '<textarea id="dayc' + iso + '" placeholder="Что ещё было в этот день: замены, самочувствие, что докупить"></textarea>' +
       '<button class="btn primary" style="margin-top:8px;width:100%" onclick="dayReport(\'' + iso + '\')">Отправить дополнительные сведения за ' + dm(iso) + '</button></div>';
-  } else {
+  } else if (!openWCheck_(iso) && !rawFacts.length) { // блок «тренировки нет»: не дублируем при развороте и когда уже показали подсказку про факты без имён
     var skip19 = wt && iso <= d.today && pr19 && (pr19[4] === 'no_data' || pr19[4] === 'skipped');
     h += '<div class="cap" style="margin:6px 0 3px">💪 Тренировка</div>' +
       '<div class="cap" style="padding:0 16px 8px' + (skip19 ? ';color:var(--danger)' : '') + '">' + (skip19
@@ -881,6 +932,13 @@ window.openDay2 = function (iso) {
   S.openDay2 = (S.openDay2 === iso ? '' : iso);
   render();
 };
+// v3.20: разворот тренировки в Дневнике — та же история, что в Календаре
+window.openW = function (iso) {
+  haptic();
+  S.openW = (S.openW === iso ? '' : iso);
+  render();
+};
+function openWCheck_(iso) { return S.openW === iso; }
 // v3.15: доля выполненных упражнений дня (для заливки квадрата активности)
 function dayFraction_(iso) {
   var d = S.data;
@@ -909,6 +967,10 @@ window.exNoteAt = function (i) { // v3.17: 💬 к факту в Дневник�
   var f = (S.dayFacts || [])[i] || [];
   exNote(f[2], [f[4], f[5]].filter(String).join(' · '));
 };
+window.exNoteAt2 = function (iso, i) { // v3.20: 💬 к факту сверх плана в Календаре
+  var f = (((S.data.history || {})[iso]) || [])[i] || [];
+  exNote(f[2], [f[4], f[5]].filter(String).join(' · '));
+};
 window.exNote = function (name, note) {
   haptic();
   sheet('<h3>💬 ' + esc(name) + '</h3>' +
@@ -927,6 +989,9 @@ function dayDetailHtml(iso) {
   var wtext = (d.workoutTexts || {})[iso];
   var fact = (d.history && d.history[iso]) || [];
   var matched = {}; // idx факта → имя назначенного
+  // v3.20: страховка старого .gs — факты пришли без имён упражнений
+  // (workouts читался с 3 колонками): день НЕ красним, показываем подсказку
+  var factsNamed = fact.some(function (r) { return String(r[2] || '').trim(); });
   if (wtext) {
     var w = parseWorkout(wtext);
     w.ex.forEach(function (e) {
@@ -936,12 +1001,19 @@ function dayDetailHtml(iso) {
     });
     h += '<div class="cap" style="margin:8px 0 2px">📌 Упражнения:</div>';
     h += '<div style="margin:0 0 4px">';
-    var past = iso < d.today; // v3.19: прошедший день без фактов — строки красные (сегодня не красним)
+    var past = iso < d.today; // v3.20: сегодня не красним — день ещё идёт
+    if (fact.length && !factsNamed) {
+      h += '<div class="cap" style="margin:0 0 6px;color:#e5a50a">⚠ Тренировка была (' + fact.length +
+        ' записей), но без деталей — обнови Apps Script до maxfit-miniapp-v3.20.gs, и здесь появится история по упражнениям.</div>';
+    }
     w.ex.forEach(function (e, i) {
       var hit = fact.filter(function (r, k) { return matched[k] === e.name; });
       var st = hit.length ? factStatus2(hit[0][4], hit[0][5]) : (past ? '' : '—');
       var note = hit.length ? [hit[0][4], hit[0][5]].filter(String).join(' · ') : '';
-      var cls = hit.length ? (st === '✗' ? ' fail' : ' done') : (past ? ' fail' : '');
+      // v3.20: ЗЕЛЁНЫМ — выполненные (факт есть и не «не выполнил»),
+      // красным — только невыполненные; сегодня без факта — нейтрально;
+      // факты без имён (старый .gs) — тоже нейтрально, не красним
+      var cls = hit.length ? (st === '✗' ? ' fail' : ' done') : (past && factsNamed ? ' fail' : '');
       h += '<div class="drow' + cls + '"><span class="dn"><b>' + esc(e.name) + '</b>' +
         (e.spec ? '<span class="dv" style="display:block;text-align:left;margin-top:1px">' + esc(e.spec) + '</span>' : '') + '</span>' +
         '<span class="dv">' + (st === '✗' ? '' : st) +
@@ -960,7 +1032,9 @@ function dayDetailHtml(iso) {
       }
       var fst2 = fhit ? factStatus2(fhit[4], fhit[5]) : (past ? '' : '—');
       var fnote2 = fhit ? [fhit[4], fhit[5]].filter(String).join(' · ') : '';
-      h += '<div class="drow' + (fhit ? (fst2 === '✗' ? ' fail' : ' done') : (past ? ' fail' : '')) + '"><span class="dn"><b>Финиш: ' + esc(w.finish) + '</b></span>' +
+      // v3.20: финиш по тем же правилам — сделан = зелёный, не сделан в прошлом = красный
+      // (но не красним, когда факты пришли без имён — старый .gs)
+      h += '<div class="drow' + (fhit ? (fst2 === '✗' ? ' fail' : ' done') : (past && factsNamed ? ' fail' : '')) + '"><span class="dn"><b>Финиш: ' + esc(w.finish) + '</b></span>' +
         '<span class="dv">' + (fst2 === '✗' ? '' : fst2) +
         (fnote2 && fnote2 !== 'выполнено' && fnote2 !== 'сделано' ?
           ' <button class="btn small secondary" style="min-height:24px;padding:2px 8px;font-size:12px" onclick="exNote(\'Финиш\',\'' + esc(fnote2).replace(/'/g, "\\'") + '\')">💬</button>' : '') +
@@ -974,8 +1048,8 @@ function dayDetailHtml(iso) {
       var st = factStatus2(r[4], r[5]);
       h += '<div class="drow' + (st === '✗' ? ' fail' : ' done') + '"><span class="dn">' + esc(r[2] || '') + '</span>' +
         '<span class="dv">' + (st === '✗' ? '' : st) +
-        (note && note !== 'выполнено' && note !== 'сделано' ?
-          ' <button class="btn small secondary" style="min-height:24px;padding:2px 8px;font-size:12px" onclick="exNote(\'' + esc(r[2] || '').replace(/'/g, "\\'") + '\',\'' + esc(note).replace(/'/g, "\\'") + '\')">💬</button>' : '') +
+        (note && note !== 'выполнено' && note !== 'сделано' && note !== 'не выполнил' ?
+          ' <button class="btn small secondary" style="min-height:24px;padding:2px 8px;font-size:12px" onclick="exNoteAt2(\'' + iso + '\',' + k + ')">💬</button>' : '') +
         '</span></div>';
     });
     h += '</div>';
@@ -1036,13 +1110,18 @@ function vWeek() {
     var isToday = r[1] === d.today && r[1] === todayISO(); // страховка: старый сервер мог отдать завтрашний today
     var chip;
     var open = S.openDay === r[1];
-    if (r[4] === 'done' || r[4] === 'partial') { // v3.19: заливка плашки пропорционально выполненным
-      var p19 = Math.round(100 * Math.min(1, Math.max(0, dayFraction_(r[1]))));
+    if (r[4] === 'done' || r[4] === 'partial') {
+      // v3.20: плашка по статусу плана: done = «сделано» (полная зелёная заливка),
+      // partial = «частично NN%» (заливка пропорционально выполненным упражнениям)
+      var hasFacts = ((d.history && d.history[r[1]]) || []).some(function (x) { return String(x[2] || '').trim(); });
+      var full19 = r[4] === 'done';
+      var p19 = 0;
+      if (!full19) p19 = Math.round(100 * Math.min(1, Math.max(0, dayFraction_(r[1]))));
+      var label19 = full19 ? 'сделано' : 'частично' + (hasFacts && p19 > 0 ? ' ' + p19 + '%' : '');
       chip = '<span class="chip" style="background:linear-gradient(to top,rgba(49,209,88,.55) '
-        + p19 + '%,rgba(49,209,88,.10) ' + p19 + '%);color:'
-        + (p19 >= 50 ? 'var(--ok)' : 'var(--danger)')
-        + ';border:1px solid rgba(49,209,88,.45)">сделано'
-        + (p19 > 0 && p19 < 100 ? ' ' + p19 + '%' : '') + '</span>';
+        + (full19 ? 100 : p19) + '%,rgba(49,209,88,.10) ' + (full19 ? 100 : p19) + '%);color:'
+        + (full19 || p19 >= 50 ? 'var(--ok)' : 'var(--danger)')
+        + ';border:1px solid rgba(49,209,88,.45)">' + label19 + '</span>';
     }
     else if (isToday) chip = '<span class="chip now">сейчас</span>';
     else if (r[4] === 'no_data' || r[4] === 'skipped') chip = '<span class="chip miss">пропуск</span>';
@@ -1063,6 +1142,8 @@ function vWeek() {
 }
 
 /* ---------- ПИТАНИЕ ---------- */
+// v3.20: вкладка Питание — сегмент «Сегодня / Завтра», раскрывающиеся блюда
+// (состав, ккал/БЖУ из текста, что купить, картинка-эмодзи, 👍/👎 + комментарий)
 function vFood() {
   var d = S.data;
   var targetKcal = Number(d.state.kcal_target || 0);
@@ -1073,17 +1154,25 @@ function vFood() {
     kcal += Number(r[5]) || 0;   // kcal_est
     prot += Number(r[7]) || 0;  // protein_g
   });
+  var kcalPct = targetKcal ? Math.min(100, Math.round(100 * kcal / targetKcal)) : 0;
+  var protPct = targetProt ? Math.min(100, Math.round(100 * prot / targetProt)) : 0;
+  var tomorrow = tomorrowISO_();
+  var seg = S.mealTab || 'today'; // today | tomorrow
+  var dayIso = seg === 'tomorrow' ? tomorrow : d.today;
+  var rowsMp = (Array.isArray(d.mealPlan) ? d.mealPlan : [])
+    .filter(function (r) { return String(r[0]) === dayIso; });
+  var hasToday = (Array.isArray(d.mealPlan) ? d.mealPlan : [])
+    .some(function (r) { return String(r[0]) === d.today; });
+  var hasTmrw = (Array.isArray(d.mealPlan) ? d.mealPlan : [])
+    .some(function (r) { return String(r[0]) === tomorrow; });
+  var planHtml = mealDayHtml(d, dayIso, seg === 'tomorrow' ? 'завтра' : 'сегодня',
+    rowsMp, hasToday, hasTmrw);
   var histRows = meals.slice().reverse().map(function (r) {
     return '<div class="cell now"><span class="c-main"><b>сегодня</b> · ' + esc(r[3] || '') + '</span>' +
       '<span class="c-val">' + (r[5] ? esc(r[5]) + ' ккал' : 'агент уточнит вечером') +
       (r[7] ? ' · Б ' + esc(r[7]) + ' г' : '') + '</span></div>';
   }).join('') || '<div class="empty"><div class="e-t">Сегодня пока пусто</div>' +
     '<div class="cap">Добавь приём — агент посчитает ккал и белок вечером, колесо сдвинется.</div></div>';
-  var todayPlan = mealPlanHtml(d, d.today, 'сегодня');
-  var tomorrowPlan = mealPlanHtml(d, tomorrowISO_(), 'завтра');
-  var soup = mealSoupHtml(d);
-  var kcalPct = targetKcal ? Math.min(100, Math.round(100 * kcal / targetKcal)) : 0;
-  var protPct = targetProt ? Math.min(100, Math.round(100 * prot / targetProt)) : 0;
   return '<div class="card card-pad">' +
     '<div style="display:flex;gap:16px;align-items:center">' +
     '<div class="ring" style="--p:' + protPct + '"><i>' + protPct + '%</i></div>' +
@@ -1096,10 +1185,16 @@ function vFood() {
     '<div class="card card-pad"><button class="btn primary" onclick="uiMeal()">🍽️ Добавить приём пищи</button>' +
     '<button class="btn secondary" style="margin-top:10px" onclick="uiMealPhoto()">📷 Прикрепить фото блюда</button></div>' +
     '<div class="section">План питания</div>' +
-    todayPlan + tomorrowPlan + soup +
-    '<div class="section">Сегодня записано</div>' +
-    '<div class="card">' + histRows + '</div>' +
-    '<div class="cap" style="padding:0 16px 8px">Прошлые дни — во вкладке «Дневник»: тапни по дню.</div>';
+    '<div class="card card-pad" style="padding-bottom:8px">' +
+    '<div class="seg">' +
+    '<button class="' + (seg === 'today' ? 'on' : '') + '" onclick="mealTab(\'today\')">Меню сегодня</button>' +
+    '<button class="' + (seg === 'tomorrow' ? 'on' : '') + '" onclick="mealTab(\'tomorrow\')">Меню завтра</button>' +
+    '</div>' + planHtml + '</div>' +
+    (seg === 'today'
+      ? '<div class="section">Сегодня записано</div>' +
+        '<div class="card">' + histRows + '</div>' +
+        '<div class="cap" style="padding:0 16px 8px">Прошлые дни — во вкладке «Дневник»: тапни по дню.</div>'
+      : '');
 }
 window.uiMealRate = function (iso, meal) { // v3.16: отзыв по блюду плана
   var d = S.data;
@@ -1173,6 +1268,9 @@ window.uiMealPhoto = function () {
 };
 
 // v3.12: план питания — meal_plan: [date, meal, text, products, soup_week, checked]
+// v3.16: F:rating (👍/👎), G:feedback
+// v3.20: каждое блюдо — раскрывающаяся карточка: состав, ккал/БЖУ из текста,
+// чек-лист покупок, картинка-эмодзи по типу блюда, оценка 👍/👎 + комментарий
 function tomorrowISO_() {
   var t = new Date(Date.now() + 3 * 3600 * 1000 + 86400 * 1000);
   return t.getUTCFullYear() + '-' + String(t.getUTCMonth() + 1).padStart(2, '0') + '-' + String(t.getUTCDate()).padStart(2, '0');
@@ -1183,42 +1281,132 @@ function strTime_(t) {
   if (/^\d{4}-\d{2}-\d{2}/.test(v)) return v.slice(11, 16); // Date 1899 → строка времени
   return v;
 }
-function mealPlanHtml(d, iso, label) {
-  var mp19 = Array.isArray(d.mealPlan) ? d.mealPlan : []; // v3.19: старый .gs без meal_plan
-  var rows = mp19.filter(function (r) { return String(r[0]) === iso; });
-  if (!rows.length) return '';
-  var mrows = { 'breakfast': '', 'lunch': '', 'dinner': '' };
-  var names = { breakfast: 'Завтрак', lunch: 'Обед', dinner: 'Ужин' };
-  rows.forEach(function (r) {
-    var k = String(r[1] || '');
-    var check = String(r[4] || '');
-    var rating = String(r[5] || ''); // v3.16: 👍/👎
-    var fb = String(r[6] || '');     // отзыв по блюду
-    mrows[k] = '<div class="cell"><span class="c-main">🍽️ ' + names[k] +
-      (check ? ' <span class="chip ok">продукты есть</span>' : '') +
-      (rating ? ' <span class="chip' + (rating === '👍' ? ' ok' : '') + '">' + rating + '</span>' : '') + '</span>' +
-      '<span class="c-val">' + esc(r[2] || '') + '</span>' +
-      (fb ? '<span class="c-val" style="text-align:left;color:var(--hint);font-size:12px">💬 ' + esc(fb) + '</span>' : '') +
-      '<span class="c-val"><button class="btn small secondary" style="min-height:26px" onclick="uiMealRate(\'' + iso + '\',\'' + k + '\')">👍👎 отзыв</button></span></div>';
-  });
-  var inner = ['breakfast', 'lunch', 'dinner'].filter(function (k) { return mrows[k]; }).map(function (k) { return mrows[k]; }).join('');
-  if (!inner) return '';
-  // чек-лист продуктов (только завтра)
-  var prods = '';
-  if (label === 'завтра') {
-    var plist = mp19.filter(function (r) { return String(r[0]) === iso && String(r[3] || '').trim(); });
-    if (plist.length) {
-      var items = String(plist[0][3] || '').split(/\n|;/).map(function (x) { return x.trim(); }).filter(Boolean);
-      prods = '<div class="cap" style="margin:4px 0 2px">🛒 Что купить к завтрашнему дню:</div>';
-      prods += '<div class="card">' + items.map(function (it, i) {
-        return '<div class="cell"><label style="display:flex;align-items:center;gap:10px">' +
-          '<input type="checkbox" onchange="mealCheck(\'' + iso + '\',' + i + ',this.checked)"> <span>' + esc(it) + '</span></label></div>';
-      }).join('') + '</div>';
+// v3.20: вкладка Питания — переключение Сегодня/Завтра
+window.mealTab = function (v) {
+  haptic();
+  S.mealTab = v;
+  render();
+};
+// v3.20: разворот блюда (ключ = дата+приём, чтобы открытым был один)
+window.mealOpen = function (key) {
+  haptic();
+  S.mealOpen = S.mealOpen === key ? '' : key;
+  render();
+};
+// v3.20: разбор состава из текста плана: «куриная грудка 180 г + гречка 150 г» →
+// [{name:'куриная грудка', g:'180 г'}, {name:'гречка', g:'150 г'}];
+// хвост «(~480 ккал, Б 35)» отрезается заранее
+function mealItems_(text) {
+  var clean = String(text || '').replace(/~?\s*\(\s*~?\d{3,4}\s*ккал[^)]*\)\s*$/i, '');
+  return clean.split('+').map(function (s) {
+    s = s.trim();
+    var m = /^(.*?)\s*(\d[\d\s,.]*)\s*(г|гр|грамм|мл|шт|штук|яиц|яйцо|яйца)\.?\s*(.*)$/i.exec(s);
+    if (m) {
+      var nm = m[1].replace(/[()]/g, '').trim();
+      if (m[4] && !/\d/.test(m[4])) nm = (nm + ' ' + m[4].trim()).trim(); // «творог … с мёдом»
+      return { name: nm, g: m[2].replace(/[\s,]/g, '') + ' ' + m[3] };
     }
-  }
-  return '<div class="card"><div class="cell"><span class="c-main"><b>Меню · ' + label + '</b></span></div>' + inner + '</div>' + prods;
+    return { name: s.replace(/[()]/g, '').trim(), g: '' };
+  }).filter(function (x) { return x.name; });
 }
-function mealSoupHtml(d) {
+// v3.20: ккал/БЖУ из хвоста текста: «(~480 ккал, Б 35)» / «(~520 ккал, Б 45)»
+function mealKbju_(text) {
+  var out = {};
+  var m = /~?\s*(\d{3,4})\s*ккал/i.exec(String(text || ''));
+  if (m) out.kcal = m[1];
+  var b = /Б\s*[:–-]?\s*(\d{1,3})/i.exec(String(text || ''));
+  if (b) out.prot = b[1];
+  return out;
+}
+// v3.20: эмодзи-картинка блюда по ключевым словам (без внешних запросов)
+function mealEmoji_(text) {
+  var t = String(text || '').toLowerCase();
+  var map = [
+    [/овсян|каша|хлопья/, '🥣'], [/творог/, '🧈'], [/яич|омлет|яйц/, '🍳'],
+    [/курин|грудк/, '🍗'], [/гречк|рис|макарон|паста|перловк|булгур/, '🍚'],
+    [/треск|рыб|лосос|форел|горбуш|минтай|селёд/, '🐟'], [/салат|капуст|овощ|огурц|помидор/, '🥗'],
+    [/суп|борщ|рассольник|солянк|щи/, '🍲'], [/хлеб|тост/, '🍞'], [/сыр/, '🧀'],
+    [/творож|запекан|сырник/, '🥮'], [/мёд|варень/, '🍯'], [/кофе|чай/, '☕'],
+    [/яблок|банан|апельсин|фрукт|ягод|груш/, '🍎'], [/стейк|говядин|телятин|индейк/, '🥩'],
+    [/картош|пюре/, '🥔'], [/протеин|шейк|белков/, '🥛'], [/орех|миндал/, '🥜']
+  ];
+  for (var i = 0; i < map.length; i++) if (map[i][0].test(t)) return map[i][1];
+  return '🍽️';
+}
+// v3.20: карточки блюд одного дня (раскрывающиеся)
+function mealDayHtml(d, iso, label, rows, hasToday, hasTmrw) {
+  var mp19 = Array.isArray(d.mealPlan) ? d.mealPlan : [];
+  if (!rows.length) {
+    if (label === 'завтра' && !hasTmrw) {
+      return '<div class="empty"><div class="e-t">На завтра меню пока нет</div>' +
+        '<div class="cap">Агент сформирует вечером — загляни после 22:00, как всегда.</div></div>';
+    }
+    return '<div class="empty"><div class="e-t">Меню на ' + label + ' пока нет</div>' +
+      '<div class="cap">Агент составляет план вечером — если пусто, напиши боту.</div></div>';
+  }
+  var names = { breakfast: 'Завтрак', lunch: 'Обед', dinner: 'Ужин', soup: 'Суп на неделю' };
+  var order = ['breakfast', 'lunch', 'dinner', 'soup'];
+  // сколько строк дня несут products: одна — общий чек-лист дня (в каждом блюде),
+  // несколько — списки привязаны к конкретным блюдам
+  var prodRows = rows.filter(function (r) { return String(r[3] || '').trim(); });
+  var singleList = prodRows.length === 1;
+  var out = order.filter(function (k) {
+    return rows.some(function (r) { return String(r[1] || '') === k; });
+  }).map(function (k) {
+    var r = rows.filter(function (x) { return String(x[1] || '') === k; })[0];
+    return mealCardHtml(d, iso, k, r, names[k] || k, singleList);
+  }).join('');
+  return out;
+}
+function mealCardHtml(d, iso, mealKey, r, mealName, singleList) {
+  var text = String(r[2] || '');
+  var rating = String(r[5] || '');   // 👍/👎 (v3.16)
+  var fb = String(r[6] || '');       // комментарий
+  var key = iso + '|' + mealKey;
+  var open = S.mealOpen === key;
+  var kbju = mealKbju_(text);
+  var items = mealItems_(text);
+  var emoji = mealEmoji_(text);
+  var head = text.replace(/~?\s*\(\s*~?\d{3,4}\s*ккал[^)]*\)\s*$/i, '').trim() || mealName;
+  // v3.20: чек-лист покупок — только собственный products строки; общий
+  // список дня (одна строка с products) показываем в каждом блюде
+  var plist = [];
+  if (String(r[3] || '').trim()) {
+    plist = String(r[3]).split(/\n|;/).map(function (x) {
+      return x.replace(/^\[[x ]\]\s*/i, '').trim();
+    }).filter(Boolean);
+  }
+  return '<div class="meal' + (open ? ' open' : '') + '" id="meal_' + mealKey + '">' +
+    '<div class="meal-head" onclick="mealOpen(\'' + key + '\')">' +
+    '<span class="meal-thumb">' + emoji + '</span>' +
+    '<span class="meal-title">' + mealName + '<span class="meal-sub">' + esc(head) +
+    (kbju.kcal ? ' · ~' + kbju.kcal + ' ккал' : '') +
+    (kbju.prot ? ' · Б ' + kbju.prot + ' г' : '') + '</span></span>' +
+    (rating ? '<span class="chip' + (rating === '👍' ? ' ok' : ' miss') + '">' + rating + '</span>' : '') +
+    '<span class="chev">▾</span></div>' +
+    '<div class="meal-body">' +
+    (kbju.kcal || kbju.prot ?
+      '<div class="meal-row" style="background:none;padding:2px 0"><span class="mn cap">Энергия:</span>' +
+      '<span class="mv">' + (kbju.kcal ? '~' + kbju.kcal + ' ккал' : '') +
+      (kbju.kcal && kbju.prot ? ' · ' : '') + (kbju.prot ? 'Б ' + kbju.prot + ' г' : '') + '</span></div>' : '') +
+    (items.length > 1 || (items[0] && items[0].g) ?
+      '<div class="cap" style="margin:2px 0 6px">Состав:</div>' +
+      items.map(function (it) {
+        return '<div class="meal-row"><span class="mn">' + esc(it.name) + '</span>' +
+          (it.g ? '<span class="mv">' + esc(it.g) + '</span>' : '') + '</div>';
+      }).join('') : '') +
+    (plist.length ?
+      '<div class="cap" style="margin:8px 0 6px">🛒 Что купить' + (singleList ? ' на день:' : ' для этого блюда:') + '</div>' +
+      plist.map(function (it, i) {
+        return '<div class="meal-row"><label style="display:flex;align-items:center;gap:8px;margin:0;flex:1">' +
+          '<input type="checkbox" onchange="mealCheck(\'' + iso + '\',' + i + ',this.checked)"> <span>' + esc(it) + '</span></label></div>';
+      }).join('') : '') +
+    (fb ? '<div class="cap" style="margin:8px 0 0">💬 ' + esc(fb) + '</div>' : '') +
+    '<div class="btnrow" style="margin-top:10px">' +
+    '<button class="btn small secondary rate-btn" onclick="uiMealRate(\'' + iso + '\',\'' + mealKey + '\')">👍👎 Оценить блюдо</button>' +
+    '</div></div></div>';
+}
+function mealSoupHtml(d) { // суп недели — больше не отдельная карточка, но функция оставлена для совместимости
   var soup = (d.mealPlan || []).filter(function (r) { return String(r[1]) === 'soup'; })[0];
   if (!soup || !String(soup[2] || '').trim()) return '';
   return '<div class="card"><div class="cell"><span class="c-main">🍲 Суп на неделю</span>' +
