@@ -234,6 +234,18 @@
     color: var(--hint); } /* v3.21: частичный день — буквы серые (не чёрные) */
   .cal .d.g { background: var(--tertiary); box-shadow: inset 0 0 0 2px var(--hint); }
 .d.x { background: rgba(229,57,53,.22); box-shadow: inset 0 0 0 2px var(--danger); } /* активности не было */
+  /* v3.22 (просьба владельца): дни питания — БЕЗ полосы-обводки вокруг клетки;
+   * зелёная заливка по прогрессу нормы (0-100% от таргета ккал), как в календаре:
+   * залитая часть — белые буквы, незалитая — серые (gradient + background-clip:text) */
+  .cal .d.fo { background: linear-gradient(to right, rgba(45,164,78,.85) var(--fp, 0%), transparent var(--fp, 0%)); }
+  .cal .d.fg { background: var(--tertiary); }   /* фото еды нет — серый фон без обводки */
+  .cal .d.fo b, .cal .d.fg b { font-weight: inherit; display: block; width: 100%;
+    background-image: linear-gradient(90deg, #fff var(--fp, 0%), var(--hint) var(--fp, 0%));
+    -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .cal .d.fg b { background-image: none; color: var(--hint); }
+  @supports not ((-webkit-background-clip: text) or (background-clip: text)) {
+    .cal .d.fo b { background-image: none; color: var(--hint); } /* старый WebView — просто серые */
+  }
   .cal .d.y { background: var(--tertiary); box-shadow: inset 0 0 0 2px #e5b800; } /* лёгкий перебор */
   .cal .d.r { background: rgba(229,57,53,.85); color: #fff; }   /* сильный перебор/пропуск */
   .cal .d.m { background: rgba(229,57,53,.85); color: #fff; }   /* пропущенный день */
@@ -304,11 +316,11 @@
 
 <!-- ============ Первый запуск: код из Telegram → свой PIN ============ -->
 <div id="gate" class="hidden">
-  <img class="max" src="max.jpg" alt="Макс — твой фитнес-тренер">
+  <img class="max" src="max.jpg" alt="Макс – твой фитнес-тренер">
   <h2>MaxFit</h2>
-  <div class="hello">Привет! Я Макс — твой персональный фитнес-тренер.<br>
-  Загружаю твой дневник…</div>
-  <div class="cap">Тренировка ждёт — как и я</div>
+  <div class="hello">Привет!<br>Я Макс, твой персональный фитнес-тренер.<br>
+  Загружаю дневник…</div>
+  <div class="cap">Тренировка ждёт – как и я</div>
   <div id="gate_forms" style="display:none">
     <label id="lbl0">Код из сообщения бота (4 цифры)</label>
     <input id="pin0" class="pin" type="password" inputmode="numeric" maxlength="4" placeholder="••••" autocomplete="off">
@@ -345,6 +357,12 @@
  * TelegramUI 2.1.13: тема читается из Telegram themeParams (не хардкод),
  * 8-сетка, тач ≥44px, табы внизу, Peak-End («Тренировка закрыта»),
  * empty-стейты с CTA, крупные числа — tabular-nums.
+ * v3.22 (25.12, правки владельца): экран загрузки — «Привет!» /
+ * «Я Макс, твой персональный фитнес-тренер.» / «Загружаю дневник…»
+ * (три строки, тире в подписи короткое); дни питания в Дневнике — без
+ * полосы вокруг клетки: зелёная заливка по прогрессу нормы ккал
+ * (0-100% от таргета), буквы над залитым белые, над незалитым серые —
+ * как в календаре тренировок; фото нет — серая клетка без обводки.
  * v3.21 (24.12, правки владельца): плашка «сделано/частично» — заливка
  * слева-направо по % (раньше снизу-вверх), буквы над зелёным белые,
  * над незалитым серые; сетка 6 недель — частичные дни тоже слева-направо
@@ -1517,11 +1535,16 @@ function vProgress() {
       } else cls += (iso < d.today ? ' x' : ' g'); // v3.19: пропуск — красным (сегодня — нейтрально)
     }
     else if (food[iso] && iso <= d.today) { // день прошёл: питание важнее статуса плана
+      // v3.22 (владелец): без полосы вокруг клетки; зелёная заливка = прогресс
+      // нормы ккал (0-100% от таргета), буквы: залито — белые, не залито — серые
       var over = kcalT ? food[iso].kcal - kcalT : 0;
-      if (!food[iso].photo) cls += ' g';               // фото нет — серый аутлайн
-      else if (over < 0.1 * kcalT) cls += ' o';       // норма — ЗЕЛЁНЫЙ аутлайн
-      else if (over <= 0.25 * kcalT) cls += ' y';     // лёгкий перебор — жёлтый аутлайн
-      else cls += ' r';                               // сильный перебор — красная заливка
+      if (!food[iso].photo) cls += ' fg';               // фото нет — серый фон
+      else if (over <= 0.25 * kcalT) {                  // норма и лёгкий перебор — зелёная заливка
+        var fp = kcalT ? Math.round(100 * Math.min(1, food[iso].kcal / kcalT)) : 0;
+        cls += ' fo';
+        stl = ' style="--fp:' + fp + '%"';
+      }
+      else cls += ' r';                                 // сильный перебор — красная заливка
     }
     else if (planMap[iso] === 'skipped') cls += ' m'; // явный пропуск — красный
     else if (iso <= d.today) cls += ' g';             // активности не было — серый аутлайн
@@ -1529,7 +1552,10 @@ function vProgress() {
     if (iso === d.today) cls += ' t';
     var click = ' onclick="openDay2(\'' + iso + '\')"';
     var styleAttr = stl ? stl.replace('style="', 'style="cursor:pointer;') : ' style="cursor:pointer"';
-    cells += '<div class="' + cls + '"' + styleAttr + click + ' role="button">' + parseInt(iso.slice(8), 10) + '</div>';
+    // v3.22: дни питания — число в <b>, чтобы работала градиентная обрезка букв (white/grey)
+    var label = parseInt(iso.slice(8), 10);
+    if (cls.indexOf('fo') >= 0 || cls.indexOf('fg') >= 0) label = '<b>' + label + '</b>';
+    cells += '<div class="' + cls + '"' + styleAttr + click + ' role="button">' + label + '</div>';
   });
   cells += '</div>';
   var dot = ''; // v3.6: легенда убрана по просьбе владельца — цвета говорят сами
