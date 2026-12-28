@@ -242,11 +242,15 @@
   .day-detail .drow.fail .dv { color: #c0392b; font-weight: 600; }
   .day-detail .drow .dn { flex: 1; color: var(--text); }
   .day-detail .drow .dv { color: var(--hint); font-variant-numeric: tabular-nums; text-align: right; }
-  /* v3.26 (просьба владельца 28.12): в календаре активности НЕТ зелёных заливок -
-   * сделано = белая клетка + зелёная цифра, частично = белый фон + зелёный контур,
-   * по дефолту (не выполнено/активности не было) - серая клетка, пропуски красные */
-  .cal .d.w { background: none; color: var(--ok); font-weight: 700; }   /* v3.26: сделано - белая клетка, зелёная цифра */
-  .cal .d.o { background: none; box-shadow: inset 0 0 0 2px var(--ok); } /* v3.26: частично - белый фон, зелёный контур */
+  /* v3.27 (владелец 28.12): шкала выполнения тренировочного дня - рамка
+   * зелёная у каждого начатого дня, «дня без рамки» больше не бывает:
+   * <50% - белая клетка, зелёная рамка, серые цифры;
+   * >=50% - белая клетка, зелёная рамка, зелёные цифры;
+   * 100% - зелёная заливка, зелёная рамка, белые цифры */
+  .cal .d.q1 { background: none; box-shadow: inset 0 0 0 2px var(--ok); } /* <50%: цифры серые (база .d) */
+  .cal .d.q2 { background: none; box-shadow: inset 0 0 0 2px var(--ok); color: var(--ok); font-weight: 700; } /* >=50% */
+  .cal .d.q3 { background: var(--ok); box-shadow: inset 0 0 0 2px var(--ok); color: #fff; font-weight: 700; } /* 100% */
+  .cal .d.o { background: none; box-shadow: inset 0 0 0 2px var(--ok); } /* день питания в норме - зелёный аутлайн */
   .cal .d.g { background: var(--tertiary); box-shadow: inset 0 0 0 2px var(--hint); }
 .d.x { background: rgba(229,57,53,.22); box-shadow: inset 0 0 0 2px var(--danger); } /* активности не было */
   .cal .d.y { background: var(--tertiary); box-shadow: inset 0 0 0 2px #e5b800; } /* лёгкий перебор */
@@ -360,6 +364,12 @@
  * TelegramUI 2.1.13: тема читается из Telegram themeParams (не хардкод),
  * 8-сетка, тач ≥44px, табы внизу, Peak-End («Тренировка закрыта»),
  * empty-стейты с CTA, крупные числа - tabular-nums.
+ * v3.27 (28.12, владелец): шкала выполнения в календаре 6 недель:
+ * меньше половины = белая клетка + зелёная рамка + серые цифры,
+ * больше половины = белая клетка + зелёная рамка + зелёные цифры,
+ * всё выполнено = зелёная заливка + белые цифры; рамка есть у каждого
+ * начатого дня. Архив меню - те же раскрывающиеся карточки блюд, что
+ * в «сегодня/завтра»: день разворачивается тапом, текст не наезжает.
  * v3.26 (28.12, владелец): календарь активности в Дневнике - БЕЗ зелёных
  * заливок (сделано = белая клетка + зелёная цифра, частично = зелёный
  * контур, будущее - серое, пропуски красные); «📦 Архив меню» - свёрнутый
@@ -1267,7 +1277,7 @@ function vFood() {
     '<button class="' + (seg === 'today' ? 'on' : '') + '" onclick="mealTab(\'today\')">Меню сегодня</button>' +
     '<button class="' + (seg === 'tomorrow' ? 'on' : '') + '" onclick="mealTab(\'tomorrow\')">Меню завтра</button>' +
     '</div>' + planHtml + '</div>' +
-    mealArchiveHtml(d) + // v3.26: архив меню - свёрнутый блок под «План питания» (14 дней)
+    mealArchiveHtml(d) + // v3.27: архив меню - карточки блюд по дням, свёрнуто (14 дней)
     (seg === 'today'
       ? '<div class="section">Сегодня записано</div>' +
         '<div class="card">' + histRows + '</div>' +
@@ -1466,7 +1476,7 @@ function mealCardHtml(d, iso, mealKey, r, mealName, singleList) {
   var rsteps = String(r[7] || '').split('\n').map(function (x) {
     return x.trim().replace(/^\d+[.)]\s*/, '');
   }).filter(Boolean);
-  return '<div class="meal' + (open ? ' open' : '') + '" id="meal_' + mealKey + '">' +
+  return '<div class="meal' + (open ? ' open' : '') + '" id="meal_' + iso + '_' + mealKey + '">' +
     '<div class="meal-head" onclick="mealOpen(\'' + key + '\')">' +
     '<span class="meal-thumb">' + emoji + '</span>' +
     '<span class="meal-title">' + mealName + '<span class="meal-sub">' + esc(head) +
@@ -1511,11 +1521,19 @@ function mealSoupHtml(d) { // суп недели - больше не отдел
   return '<div class="card"><div class="cell"><span class="c-main">🍲 Суп на неделю</span>' +
     '<span class="c-val">' + esc(soup[2]) + '</span></div></div>';
 }
-window.mealArchToggle = function () { // v3.26: свернуть/развернуть архив меню
-  var el = document.getElementById('meal-arch');
-  if (el) el.style.display = (el.style.display === 'none') ? '' : 'none';
+window.mealArchToggle = function () { // v3.27: архив через стейт - разворот переживает render
+  haptic();
+  S.mealArchOpen = !S.mealArchOpen;
+  render();
 };
-function mealArchiveHtml(d) { // v3.26: архив прошлых меню - под «План питания», свёрнут
+window.archDayToggle = function (iso) { // v3.27: развернуть меню одного дня архива
+  haptic();
+  S.archOpenDay = S.archOpenDay === iso ? '' : iso;
+  render();
+};
+function mealArchiveHtml(d) { // v3.27: архив прошлых меню - те же раскрывающиеся
+  // карточки блюд, что в «сегодня/завтра»: день - тап, блюдо - состав/покупки/
+  // рецепт. Длинный текст меню живёт в .meal-sub с переносом, а не в nowrap-.c-val
   var rows = (Array.isArray(d.mealPlan) ? d.mealPlan : []).filter(function (r) {
     var iso = String(r[0] || '').slice(0, 10);
     return iso && iso < d.today && ['breakfast', 'lunch', 'dinner'].indexOf(String(r[1] || '')) >= 0;
@@ -1527,19 +1545,21 @@ function mealArchiveHtml(d) { // v3.26: архив прошлых меню - п�
     (byDate[iso] = byDate[iso] || []).push(r);
   });
   var days = Object.keys(byDate).sort().reverse().slice(0, 14);
-  var names = { breakfast: 'Завтрак', lunch: 'Обед', dinner: 'Ужин' };
   var body = days.map(function (iso) {
-    var meals = byDate[iso].map(function (r) {
-      var rating = String(r[5] || '');
-      return '<div class="cell"><span class="c-main">' + names[String(r[1])] +
-        (rating ? ' <span class="chip' + (rating === '👍' ? ' ok' : '') + '">' + esc(rating) + '</span>' : '') +
-        '</span><span class="c-val">' + esc(r[2] || '') + '</span></div>';
-    }).join('');
-    return '<div class="cell now"><span class="c-main"><b>' + dm(iso) + '</b></span></div>' + meals;
+    var dayRows = byDate[iso];
+    var open = S.archOpenDay === iso;
+    var n = dayRows.length;
+    var word = n === 1 ? 'блюдо' : (n >= 2 && n <= 4 ? 'блюда' : 'блюд');
+    return '<div class="cell" style="cursor:pointer" onclick="archDayToggle(\'' + iso + '\')" role="button">' +
+      '<span class="c-main"><b>' + dm(iso) + '</b> · ' + wd(iso) + '</span>' +
+      '<span class="c-val">' + n + ' ' + word + ' ' + (open ? '▾' : '▸') + '</span></div>' +
+      (open ? mealDayHtml(d, iso, 'архив', dayRows, false, false) : '');
   }).join('');
   return '<div class="card"><div class="cell" style="cursor:pointer" onclick="mealArchToggle()" role="button">' +
-    '<span class="c-main">📦 Архив меню</span><span class="c-val">▼ ' + days.length + ' дн.</span></div>' +
-    '<div id="meal-arch" style="display:none">' + body + '</div></div>';
+    '<span class="c-main">📦 Архив меню</span><span class="c-val">' +
+    (S.mealArchOpen ? '▾ ' : '▸ ') + days.length + ' дн.</span></div>' +
+    (S.mealArchOpen ? '<div style="border-top:1px solid var(--divider)">' + body + '</div>' : '') +
+    '</div>';
 }
 window.mealCheck = function (iso, idx, val) {
   api('write', { kind: 'meal_check', date: iso, item_index: idx, checked: val }, function (r) {
@@ -1591,11 +1611,12 @@ function vProgress() {
     }
     mcount++;
     var cls = 'd', stl = '';
-    if (days[iso]) { // v3.26: без заливок - сделано = зелёная цифра, частично = зелёный контур
+    if (days[iso]) { // v3.27: шкала выполнения (владелец 28.12): рамка всегда, порог - половина
       var frac = dayFraction_(iso);
-      if (frac >= 0.999) cls += ' w';
-      else if (frac > 0.001) cls += ' o';
-      else cls += (iso < d.today ? ' x' : ' g'); // v3.19: пропуск - красным (сегодня - нейтрально)
+      if (frac >= 0.999) cls += ' q3';     // всё выполнил - зелёная заливка + белые цифры
+      else if (frac >= 0.5) cls += ' q2';  // больше половины - зелёные цифры на белом
+      else if (frac > 0.001) cls += ' q1'; // меньше половины - серые цифры на белом
+      else cls += (iso < d.today ? ' x' : ' g'); // не начал: прошедший - красный пропуск, сегодня - серый
     }
     else if (food[iso] && iso <= d.today) { // день прошёл: питание важнее статуса плана
       var over = kcalT ? food[iso].kcal - kcalT : 0;
